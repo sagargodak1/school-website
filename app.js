@@ -10049,7 +10049,7 @@ async function umeAdminDeletePackage(index){
 function umeEnsureAdminUpperRosterSection(){
   const tab=document.getElementById("websiteAdminStudentsTab");if(!tab||document.getElementById("umeAdminUpperRosterSection"))return;
   const section=document.createElement("section");section.id="umeAdminUpperRosterSection";section.className="ume-card";
-  section.innerHTML=`<div class="admin-section-head"><div><h3>Class 6–10 Student List</h3><p>Add, edit or delete the name-only students used by Public Portfolio and Marks Entry.</p></div></div><form id="umeAdminUpperRosterForm" class="ume-grid" onsubmit="umeSaveAdminUpperStudent(event)"><input id="umeAdminUpperOriginalId" type="hidden"><label class="ume-field">Class<select id="umeAdminUpperClass" required>${UME_UPPER_CLASSES.map(c=>`<option>${umeEscape(c)}</option>`).join("")}</select></label><label class="ume-field">Student ID<input id="umeAdminUpperId" maxlength="24" required></label><label class="ume-field">Student Name<input id="umeAdminUpperName" maxlength="140" required></label><button id="umeAdminUpperSaveBtn" type="submit" class="ume-btn ume-primary">ADD STUDENT</button><button id="umeAdminUpperCancelBtn" type="button" class="ume-btn ume-secondary" onclick="umeResetAdminUpperForm()" style="display:none;">CANCEL EDIT</button></form><div class="ume-picker" style="margin-top:14px;"><label for="umeAdminUpperFilter">Roster List</label><select id="umeAdminUpperFilter" onchange="umeRenderAdminUpperStudents()">${UME_UPPER_CLASSES.map(c=>`<option>${umeEscape(c)}</option>`).join("")}</select><button type="button" class="ume-btn ume-secondary" onclick="umeLoadAdminUpperStudents()">↻ REFRESH</button></div><div id="umeAdminUpperList" class="ume-components"><div class="ume-empty">Loading Class 6–10 students...</div></div>`;
+  section.innerHTML=`<div class="admin-section-head"><div><h3>Class 6–10 Student List</h3><p>Add or edit student details, including B.S. date of birth and guardian.</p></div></div><form id="umeAdminUpperRosterForm" class="ume-grid" onsubmit="umeSaveAdminUpperStudent(event)"><input id="umeAdminUpperOriginalId" type="hidden"><label class="ume-field">Class<select id="umeAdminUpperClass" required>${UME_UPPER_CLASSES.map(c=>`<option>${umeEscape(c)}</option>`).join("")}</select></label><label class="ume-field">Student ID<input id="umeAdminUpperId" maxlength="24" required></label><label class="ume-field">Student Name<input id="umeAdminUpperName" maxlength="140" required></label><label class="ume-field">Date of Birth (B.S.)<input id="umeAdminUpperDob" type="text" inputmode="numeric" maxlength="10" autocomplete="off" placeholder="2076-03-02" pattern="[0-9]{4}-[0-9]{2}-[0-9]{2}"><small>Type 8 digits; hyphens are automatic.</small></label><label class="ume-field">Parent / Guardian<input id="umeAdminUpperGuardian" maxlength="140"></label><p id="umeAdminUpperProfileStatus" role="status" aria-live="polite" style="grid-column:1/-1;margin:0"></p><button id="umeAdminUpperSaveBtn" type="submit" class="ume-btn ume-primary">ADD STUDENT</button><button id="umeAdminUpperCancelBtn" type="button" class="ume-btn ume-secondary" onclick="umeResetAdminUpperForm()" style="display:none;">CANCEL EDIT</button></form><div class="ume-picker" style="margin-top:14px;"><label for="umeAdminUpperFilter">Roster List</label><select id="umeAdminUpperFilter" onchange="umeRenderAdminUpperStudents()">${UME_UPPER_CLASSES.map(c=>`<option>${umeEscape(c)}</option>`).join("")}</select><button type="button" class="ume-btn ume-secondary" onclick="umeLoadAdminUpperStudents()">↻ REFRESH</button></div><div id="umeAdminUpperList" class="ume-components"><div class="ume-empty">Loading Class 6–10 students...</div></div>`;
   tab.appendChild(section);
 }
 async function umeLoadAdminUpperStudents(){
@@ -10075,21 +10075,53 @@ async function umeLoadAdminUpperStudents(){
 function umeRenderAdminUpperStudents(){
   const host=document.getElementById("umeAdminUpperList"),className=document.getElementById("umeAdminUpperFilter")?.value||UME_UPPER_CLASSES[0];if(!host)return;
   const rows=umeAdminUpperStudents.filter(row=>String(row.class_name).trim()===className).sort((a,b)=>String(a.name||a.student_name||"").localeCompare(String(b.name||b.student_name||""),undefined,{sensitivity:"base"})||String(a.student_id).localeCompare(String(b.student_id),undefined,{numeric:true,sensitivity:"base"}));
-  host.innerHTML=rows.length?rows.map((row,index)=>`<div class="ume-component"><strong>${index+1}. ${umeEscape(row.name)}</strong><div class="ume-meta">${umeEscape(row.class_name)} • Student ID: ${umeEscape(row.student_id)}</div><div class="ume-row-actions" style="margin-top:8px;"><button type="button" class="ume-btn ume-secondary" onclick="umeEditAdminUpperStudent('${umeEscape(row.student_id)}')">EDIT</button><button type="button" class="ume-btn ume-danger" onclick="umeDeleteAdminUpperStudent('${umeEscape(row.student_id)}')">DELETE</button></div></div>`).join(""):'<div class="ume-empty">No students have been added to this Class yet.</div>';
+  host.innerHTML=rows.length?rows.map((row,index)=>`<div class="ume-component"><strong>${index+1}. ${umeEscape(row.name)}</strong><div class="ume-meta">${umeEscape(row.class_name)} • Student ID: ${umeEscape(row.student_id)}</div><div class="ume-row-actions" style="margin-top:8px;"><button type="button" class="ume-btn ume-secondary" onclick="umeEditAdminUpperStudent('${umeEscape(row.student_id)}')">EDIT</button><button type="button" class="ume-btn ume-secondary" data-upper-photo="${umeEscape(row.student_id)}" onclick="saUpperPhotoOpen(this.dataset.upperPhoto)">📷 PROFILE PHOTO</button><button type="button" class="ume-btn ume-danger" onclick="umeDeleteAdminUpperStudent('${umeEscape(row.student_id)}')">DELETE</button></div></div>`).join(""):'<div class="ume-empty">No students have been added to this Class yet.</div>';
 }
+/* Edit the existing upper portfolio, without changing passwords or photos. */
+let umeUpperProfileGeneration=0, umeUpperProfileSnapshot=null, umeUpperProfileBusy=false;
+function umeUpperFieldsLocked(locked){
+  for(const id of ["umeAdminUpperClass","umeAdminUpperId","umeAdminUpperName","umeAdminUpperDob","umeAdminUpperGuardian","umeAdminUpperSaveBtn"]){const el=document.getElementById(id);if(el)el.disabled=locked;}
+}
+function umeUpperProfileStatus(message){const el=document.getElementById("umeAdminUpperProfileStatus");if(el)el.textContent=message;}
 function umeResetAdminUpperForm(){
+  if(umeUpperProfileBusy)return;
+  ++umeUpperProfileGeneration;umeUpperProfileSnapshot=null;
   const form=document.getElementById("umeAdminUpperRosterForm"),className=document.getElementById("umeAdminUpperClass")?.value;form?.reset();
   if(className)document.getElementById("umeAdminUpperClass").value=className;
   document.getElementById("umeAdminUpperOriginalId").value="";document.getElementById("umeAdminUpperSaveBtn").textContent="ADD STUDENT";document.getElementById("umeAdminUpperCancelBtn").style.display="none";
+  umeUpperFieldsLocked(false);umeUpperProfileStatus("");
 }
 function umeFocusAdminUpperStudentForm(){
+  if(umeUpperProfileBusy)return;
   umeEnsureAdminUpperRosterSection();umeResetAdminUpperForm();
   const section=document.getElementById("umeAdminUpperRosterSection");section?.scrollIntoView({behavior:"smooth",block:"start"});
   setTimeout(()=>document.getElementById("umeAdminUpperId")?.focus(),250);
 }
-function umeEditAdminUpperStudent(studentId){
+async function saLoadUpperProfile(studentId){
+  const db=umeAdminDb(), errors=[];
+  function match(data){const list=Array.isArray(data)?data:[data];return list.find(r=>r&&String(r.student_id)===studentId&&Object.prototype.hasOwnProperty.call(r,'dob')&&Object.prototype.hasOwnProperty.call(r,'guardian'));}
+  async function timed(p){let timer;try{return await Promise.race([p,new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error('Request timed out')),10000);})]);}finally{clearTimeout(timer);}}
+  try{const row=match(await timed(umeRpc(db,'portfolio_admin_get_upper_profile',{p_student_id:studentId})));if(row)return row;errors.push('Profile RPC returned no matching details');}catch(e){errors.push(e.message);}
+  try{const row=match(await timed(umeRpc(db,'portfolio_admin_list_upper_profiles')));if(row)return row;errors.push('Profile list returned no matching details');}catch(e){errors.push(e.message);}
+  try{const {data,error}=await timed(db.from('upper_student_portfolios').select('student_id,name,class_name,dob,guardian').eq('student_id',studentId).maybeSingle());if(error)throw error;const row=match(data);if(row)return row;errors.push('No matching portfolio row');}catch(e){errors.push(e.message);}
+  throw new Error(errors.join(' | '));
+}
+async function umeEditAdminUpperStudent(studentId){
+  if(umeUpperProfileBusy||!studentAdminSession?.access_token)return;
   const row=umeAdminUpperStudents.find(item=>item.student_id===studentId);if(!row)return;
-  document.getElementById("umeAdminUpperOriginalId").value=row.student_id;document.getElementById("umeAdminUpperClass").value=row.class_name;document.getElementById("umeAdminUpperId").value=row.student_id;document.getElementById("umeAdminUpperName").value=row.name;document.getElementById("umeAdminUpperSaveBtn").textContent="SAVE CHANGES";document.getElementById("umeAdminUpperCancelBtn").style.display="inline-block";document.getElementById("umeAdminUpperId").focus();
+  const generation=++umeUpperProfileGeneration;umeUpperProfileSnapshot=null;
+  document.getElementById("umeAdminUpperOriginalId").value=row.student_id;document.getElementById("umeAdminUpperClass").value=row.class_name;document.getElementById("umeAdminUpperId").value=row.student_id;document.getElementById("umeAdminUpperName").value=row.name;
+  document.getElementById("umeAdminUpperDob").value="";document.getElementById("umeAdminUpperGuardian").value="";
+  document.getElementById("umeAdminUpperSaveBtn").textContent="SAVE CHANGES";document.getElementById("umeAdminUpperCancelBtn").style.display="inline-block";
+  umeUpperFieldsLocked(true);umeUpperProfileStatus("Loading existing student details…");
+  try{
+    const profile=await saLoadUpperProfile(studentId);
+    if(generation!==umeUpperProfileGeneration)return;
+    umeUpperProfileSnapshot={student_id:studentId,name:row.name,class_name:row.class_name,dob:String(profile.dob||""),guardian:String(profile.guardian||"")};
+    document.getElementById("umeAdminUpperDob").value=umeUpperProfileSnapshot.dob;
+    document.getElementById("umeAdminUpperGuardian").value=umeUpperProfileSnapshot.guardian;
+    umeUpperFieldsLocked(false);umeUpperProfileStatus("");
+  }catch(error){if(generation===umeUpperProfileGeneration){umeUpperFieldsLocked(false);umeUpperProfileStatus("Unable to verify existing details. Saving is blocked to protect old records. Reopen Edit to retry. "+(error.message||""));}}
 }
 function umeOpenAdminUpperStudentEdit(studentId){
   umeEditAdminUpperStudent(studentId);
@@ -10097,14 +10129,38 @@ function umeOpenAdminUpperStudentEdit(studentId){
 }
 async function umeSaveAdminUpperStudent(event){
   event.preventDefault();
-  const original=document.getElementById("umeAdminUpperOriginalId").value;
+  if(umeUpperProfileBusy||!studentAdminSession?.access_token)return;
+  let original=document.getElementById("umeAdminUpperOriginalId").value;
   const className=document.getElementById("umeAdminUpperClass").value;
   const studentId=document.getElementById("umeAdminUpperId").value.trim().toUpperCase();
-  const name=document.getElementById("umeAdminUpperName").value.trim().toUpperCase();
+  const enteredName=document.getElementById("umeAdminUpperName").value.trim();
+  const snapshot=umeUpperProfileSnapshot;
+  const name=snapshot&&enteredName===snapshot.name?snapshot.name:enteredName.toUpperCase();
+  const dob=document.getElementById("umeAdminUpperDob").value.trim(),guardian=document.getElementById("umeAdminUpperGuardian").value.trim();
+  if(original&&(!snapshot||snapshot.student_id!==original)){alert("Load the existing student details before saving.");return;}
   if(!/^[A-Z0-9-]{2,24}$/.test(studentId)){alert("Student ID may contain only 2–24 letters, numbers or hyphens.");return;}
   if(!name)return;
-  try{await umeRpc(umeAdminDb(),"ume_admin_save_upper_student",{p_original_student_id:original,p_student_id:studentId,p_name:name,p_class_name:className});umeResetAdminUpperForm();document.getElementById("umeAdminUpperFilter").value=className;await umeLoadAdminUpperStudents();alert(original?"Student updated successfully.":"Student added successfully.");}
-  catch(error){alert("Student could not be saved: "+(error.message||"Unknown error"));}
+  if(dob&&!/^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[0-2])$/.test(dob)){alert("Use B.S. DOB format YYYY-MM-DD (month 01–12, day 01–32).");return;}
+  const wasEdit=!!original;
+  let rosterSaved=false;
+  umeUpperProfileBusy=true;umeUpperFieldsLocked(true);document.getElementById("umeAdminUpperCancelBtn").disabled=true;umeUpperProfileStatus("Saving…");
+  try{
+    const db=umeAdminDb();
+    if(!snapshot||snapshot.student_id!==studentId||snapshot.class_name!==className||snapshot.name!==name){
+      await umeRpc(db,"ume_admin_save_upper_student",{p_original_student_id:original,p_student_id:studentId,p_name:name,p_class_name:className});
+      rosterSaved=true;
+      document.getElementById("umeAdminUpperOriginalId").value=studentId;
+      document.getElementById("umeAdminUpperSaveBtn").textContent="SAVE CHANGES";document.getElementById("umeAdminUpperCancelBtn").style.display="inline-block";
+      umeUpperProfileSnapshot={student_id:studentId,name,class_name:className,dob:snapshot?.dob||"",guardian:snapshot?.guardian||""};
+    }
+    if((snapshot?dob!==snapshot.dob||guardian!==snapshot.guardian:!!(dob||guardian))||(rosterSaved&&(dob||guardian))){
+      await umeRpc(db,"portfolio_admin_save_upper_profile",{p_student_id:studentId,p_name:name,p_dob:dob||null,p_guardian:guardian||null,p_new_password:null});
+    }
+    umeUpperProfileBusy=false;umeResetAdminUpperForm();document.getElementById("umeAdminUpperFilter").value=className;await umeLoadAdminUpperStudents();alert(wasEdit?"Student updated successfully.":"Student added successfully.");
+  }catch(error){
+    const message=(rosterSaved?"Roster saved, but profile details could not be saved. Press Save Changes again. ":"Student could not be saved. ")+(error.message||"Unknown error");
+    umeUpperProfileStatus(message);alert(message);
+  }finally{umeUpperProfileBusy=false;umeUpperFieldsLocked(false);document.getElementById("umeAdminUpperCancelBtn").disabled=false;}
 }
 async function umeDeleteAdminUpperStudent(studentId){
   const row=umeAdminUpperStudents.find(item=>item.student_id===studentId);if(!row)return;
@@ -10123,7 +10179,7 @@ function umeRenderCombinedAdminStudentList(){
     .filter(student=>classFilter==="ALL"||student.className===classFilter)
     .filter(student=>!q||String(student.name).toLowerCase().includes(q)||String(student.studentId).toLowerCase().includes(q))
     .sort((a,b)=>UME_CLASSES.indexOf(a.className)-UME_CLASSES.indexOf(b.className)||String(a.name||"").localeCompare(String(b.name||""),undefined,{sensitivity:"base"})||String(a.studentId).localeCompare(String(b.studentId),undefined,{numeric:true,sensitivity:"base"}));
-  host.innerHTML=students.map(student=>`<div class="admin-manager-row"><div style="width:58px;height:52px;border-radius:10px;background:#e8eef5;display:flex;align-items:center;justify-content:center;font-size:26px;">👤</div><div><div class="admin-manager-title">${umeEscape(student.name)}</div><div class="admin-manager-meta">${umeEscape(student.className)} • ${umeEscape(student.studentId)}${student.umeUpper?" • Class 6–10 Roster":student.dob?` • DOB ${umeEscape(student.dob)}`:""}</div></div><div class="admin-manager-actions">${student.umeUpper?`<button type="button" onclick="umeOpenAdminUpperStudentEdit('${umeEscape(student.studentId)}')">Edit</button><button type="button" class="danger" onclick="umeDeleteAdminUpperStudent('${umeEscape(student.studentId)}')">Delete</button>`:`<button type="button" onclick="openStudentDataEditor('${umeEscape(student.studentId)}')">Edit</button><button type="button" class="danger" onclick="deleteStudentItem('${umeEscape(student.studentId)}')">Delete</button>`}</div></div>`).join("")||'<p style="text-align:center;color:#667085;padding:20px;">No students found.</p>';
+  host.innerHTML=students.map(student=>`<div class="admin-manager-row"><div style="width:58px;height:52px;border-radius:10px;background:#e8eef5;display:flex;align-items:center;justify-content:center;font-size:26px;">👤</div><div><div class="admin-manager-title">${umeEscape(student.name)}</div><div class="admin-manager-meta">${umeEscape(student.className)} • ${umeEscape(student.studentId)}${student.umeUpper?" • Class 6–10 Roster":student.dob?` • DOB ${umeEscape(student.dob)}`:""}</div></div><div class="admin-manager-actions">${student.umeUpper?`<button type="button" onclick="umeOpenAdminUpperStudentEdit('${umeEscape(student.studentId)}')">Edit</button><button type="button" data-upper-photo="${umeEscape(student.studentId)}" onclick="saUpperPhotoOpen(this.dataset.upperPhoto)">📷 Profile Photo</button><button type="button" class="danger" onclick="umeDeleteAdminUpperStudent('${umeEscape(student.studentId)}')">Delete</button>`:`<button type="button" onclick="openStudentDataEditor('${umeEscape(student.studentId)}')">Edit</button><button type="button" class="danger" onclick="deleteStudentItem('${umeEscape(student.studentId)}')">Delete</button>`}</div></div>`).join("")||'<p style="text-align:center;color:#667085;padding:20px;">No students found.</p>';
 }
 renderAdminStudentList=function(){
   umeEnsureAdminUpperRosterSection();umeRenderCombinedAdminStudentList();
@@ -10443,7 +10499,7 @@ function ctpRenderTeacherStudents(){
 function ctpEditStudent(studentId){
   const s=ctpMyStudents.find(row=>row.student_id===studentId);if(!s)return;ctpEditingStudent=s;ctpClearMsg();
   const host=document.getElementById("ctpTeacherEditor");host.classList.remove("ctp-hidden");
-  host.innerHTML=`<h3 style="margin-top:0">${ctpEsc(s.name)} — Portfolio</h3><div class="ctp-form"><label>Student Name<input id="ctpEditName" value="${ctpEsc(s.name)}" maxlength="120"></label><label>Date of Birth<input id="ctpEditDob" type="text" inputmode="text" maxlength="10" placeholder="2076-03-02" autocomplete="off" autocapitalize="off" spellcheck="false" value="${ctpEsc(s.dob||"")}"></label><label style="grid-column:1/-1">Parent / Guardian Name<input id="ctpEditGuardian" value="${ctpEsc(s.guardian||"")}" maxlength="160"></label><div class="ctp-form-actions"><button type="button" class="ctp-btn green" onclick="ctpSaveStudent()">✓ Save Information</button><button type="button" class="ctp-btn light" onclick="document.getElementById('ctpTeacherEditor').classList.add('ctp-hidden')">Cancel</button></div></div><div class="ctp-photo-actions"><div class="ctp-photo-card"><strong>Student Photo</strong><button class="ctp-btn" type="button" onclick="ctpChoosePhoto('profile')">📷 Upload / Replace</button></div>${Array.from({length:12},(_,i)=>`<div class="ctp-photo-card"><strong>Month ${i+1}</strong><button class="ctp-btn light" type="button" onclick="ctpChoosePhoto('month',${i+1})">Upload / Replace</button></div>`).join("")}</div><div class="ctp-file-note">JPG, PNG or WebP • Maximum saved size 300 KB • Upload/replace only; deletion is not available.</div>`;
+  host.innerHTML=`<h3 style="margin-top:0">${ctpEsc(s.name)} — Portfolio</h3><div class="ctp-form"><label>Student Name<input id="ctpEditName" value="${ctpEsc(s.name)}" maxlength="120"></label><label>Date of Birth<input id="ctpEditDob" placeholder="2076-03-02" autocapitalize="off" spellcheck="false" value="${ctpEsc(s.dob||"")}" type="text" inputmode="numeric" maxlength="10" autocomplete="off"></label><label style="grid-column:1/-1">Parent / Guardian Name<input id="ctpEditGuardian" value="${ctpEsc(s.guardian||"")}" maxlength="160"></label><div class="ctp-form-actions"><button type="button" class="ctp-btn green" onclick="ctpSaveStudent()">✓ Save Information</button><button type="button" class="ctp-btn light" onclick="document.getElementById('ctpTeacherEditor').classList.add('ctp-hidden')">Cancel</button></div></div><div class="ctp-photo-actions"><div class="ctp-photo-card"><strong>Student Photo</strong><button class="ctp-btn" type="button" onclick="ctpChoosePhoto('profile')">📷 Upload / Replace</button></div>${Array.from({length:12},(_,i)=>`<div class="ctp-photo-card"><strong>Month ${i+1}</strong><button class="ctp-btn light" type="button" onclick="ctpChoosePhoto('month',${i+1})">Upload / Replace</button></div>`).join("")}</div><div class="ctp-file-note">JPG, PNG or WebP • Maximum saved size 300 KB • Upload/replace only; deletion is not available.</div>`;
   host.scrollIntoView({behavior:"smooth",block:"start"});
 }
 async function ctpSaveStudent(){
@@ -10562,7 +10618,7 @@ async function ctpSetPreview(hostId,studentId,type,month=null){const host=docume
 async function ctpLoadEditorPhotos(s){await Promise.all([ctpSetPreview("ctpProfilePreview",s.student_id,"profile"),...Array.from({length:12},(_,i)=>ctpSetPreview(`ctpMonthPreview${i+1}`,s.student_id,"month",i+1))]);}
 ctpEditStudent=function(studentId){
   const s=ctpMyStudents.find(row=>row.student_id===studentId);if(!s)return;ctpEditingStudent=s;ctpClearMsg();document.querySelector("#ctpTeacherPopup .ctp-toolbar")?.classList.add("ctp-hidden");document.getElementById("ctpTeacherStudents")?.classList.add("ctp-hidden");const host=document.getElementById("ctpTeacherEditor");host.classList.remove("ctp-hidden");
-  host.innerHTML=`<button type="button" class="ctp-btn light" onclick="ctpBackToList()">← Back to ${ctpEsc(s.class_name)} Student List</button><div class="ctp-profile-head"><div id="ctpProfilePreview" class="ctp-profile-photo">👤</div><div><h3 style="margin:0 0 5px">${ctpEsc(s.name)}</h3><div style="color:#667085">${ctpEsc(s.student_id)} • ${ctpEsc(s.class_name)}</div><button class="ctp-btn" style="margin-top:10px" type="button" onclick="ctpChoosePhoto('profile')">📷 Upload / Replace Profile Photo</button></div></div><div class="ctp-form"><label>Student Name<input id="ctpEditName" value="${ctpEsc(s.name)}" maxlength="120"></label><label>Date of Birth (B.S.)<input id="ctpEditDob" type="text" inputmode="text" maxlength="10" placeholder="2076-03-02" value="${ctpEsc(s.dob||"")}"></label><label style="grid-column:1/-1">Parent / Guardian Name<input id="ctpEditGuardian" value="${ctpEsc(s.guardian||"")}" maxlength="160"></label><div class="ctp-form-actions"><button type="button" class="ctp-btn green" onclick="ctpSaveStudent()">✓ Save Information</button><button type="button" class="ctp-btn light" onclick="ctpBackToList()">Cancel</button></div></div><h3 style="margin:22px 0 6px">📊 Monthly Progress Photos</h3><div class="ctp-photo-actions">${Array.from({length:12},(_,i)=>`<div class="ctp-photo-card"><strong>Month ${i+1}</strong><div id="ctpMonthPreview${i+1}" class="ctp-month-preview">Loading...</div><button class="ctp-btn light" type="button" onclick="ctpChoosePhoto('month',${i+1})">Upload / Replace</button></div>`).join("")}</div><div class="ctp-file-note">JPG, PNG or WebP • Maximum saved size 300 KB • Upload/replace only; deletion is not available.</div>`;ctpLoadEditorPhotos(s);ctpPaintCountdown();host.scrollIntoView({behavior:"smooth",block:"start"});
+  host.innerHTML=`<button type="button" class="ctp-btn light" onclick="ctpBackToList()">← Back to ${ctpEsc(s.class_name)} Student List</button><div class="ctp-profile-head"><div id="ctpProfilePreview" class="ctp-profile-photo">👤</div><div><h3 style="margin:0 0 5px">${ctpEsc(s.name)}</h3><div style="color:#667085">${ctpEsc(s.student_id)} • ${ctpEsc(s.class_name)}</div><button class="ctp-btn" style="margin-top:10px" type="button" onclick="ctpChoosePhoto('profile')">📷 Upload / Replace Profile Photo</button></div></div><div class="ctp-form"><label>Student Name<input id="ctpEditName" value="${ctpEsc(s.name)}" maxlength="120"></label><label>Date of Birth (B.S.)<input id="ctpEditDob" placeholder="2076-03-02" value="${ctpEsc(s.dob||"")}" type="text" inputmode="numeric" maxlength="10" autocomplete="off"></label><label style="grid-column:1/-1">Parent / Guardian Name<input id="ctpEditGuardian" value="${ctpEsc(s.guardian||"")}" maxlength="160"></label><div class="ctp-form-actions"><button type="button" class="ctp-btn green" onclick="ctpSaveStudent()">✓ Save Information</button><button type="button" class="ctp-btn light" onclick="ctpBackToList()">Cancel</button></div></div><h3 style="margin:22px 0 6px">📊 Monthly Progress Photos</h3><div class="ctp-photo-actions">${Array.from({length:12},(_,i)=>`<div class="ctp-photo-card"><strong>Month ${i+1}</strong><div id="ctpMonthPreview${i+1}" class="ctp-month-preview">Loading...</div><button class="ctp-btn light" type="button" onclick="ctpChoosePhoto('month',${i+1})">Upload / Replace</button></div>`).join("")}</div><div class="ctp-file-note">JPG, PNG or WebP • Maximum saved size 300 KB • Upload/replace only; deletion is not available.</div>`;ctpLoadEditorPhotos(s);ctpPaintCountdown();host.scrollIntoView({behavior:"smooth",block:"start"});
 };
 ctpSaveStudent=async function(){if(!ctpEditingStudent)return;const name=document.getElementById("ctpEditName").value.trim(),dob=document.getElementById("ctpEditDob").value.trim(),guardian=document.getElementById("ctpEditGuardian").value.trim();if(!name){ctpMsg("Student name is required.");return;}if(dob&&!/^\d{4}-\d{2}-\d{2}$/.test(dob)){ctpMsg("B.S. Date of Birth must use Year-Month-Day, for example 2076-03-02.");return;}if(!confirm(`Save changes for ${ctpEditingStudent.name}?`))return;try{await ctpRpc(ctpDb(),"portfolio_update_student",{p_student_id:ctpEditingStudent.student_id,p_name:name,p_dob:dob||null,p_guardian:guardian||null});ctpMsg("✓ Student information updated successfully.","success");ctpEditingStudent={...ctpEditingStudent,name,dob,guardian};await ctpLoadTeacherStudents();ctpBackToList(false);}catch(error){ctpMsg(error.message||"Student information could not be updated.");}};
 const ctpOriginalUploadPhoto=ctpUploadPhoto;ctpUploadPhoto=async function(file,type,month){await ctpOriginalUploadPhoto(file,type,month);if(ctpEditingStudent)await ctpLoadEditorPhotos(ctpEditingStudent);};
@@ -10577,7 +10633,7 @@ function ctpEnsureUpperAddButton(){const toolbar=document.querySelector("#ctpTea
 function ctpUpdateUpperAddButton(){ctpEnsureUpperAddButton();const b=document.getElementById("ctpUpperAddBtn"),className=document.getElementById("ctpTeacherClass")?.value;if(b)b.style.display=CTP_UPPER_CLASSES.includes(className)?"block":"none";}
 const ctpUpperPreviousLoad=ctpLoadTeacherStudents;ctpLoadTeacherStudents=async function(){await ctpUpperPreviousLoad();ctpUpdateUpperAddButton();};
 function ctpShowUpperAddForm(){
-  const className=document.getElementById("ctpTeacherClass")?.value;if(!CTP_UPPER_CLASSES.includes(className))return;ctpEditingStudent=null;document.querySelector("#ctpTeacherPopup .ctp-toolbar")?.classList.add("ctp-hidden");document.getElementById("ctpTeacherStudents")?.classList.add("ctp-hidden");const host=document.getElementById("ctpTeacherEditor");host.classList.remove("ctp-hidden");host.innerHTML=`<button class="ctp-btn light" onclick="ctpBackToList()">← Back to ${ctpEsc(className)} Student List</button><h3>➕ Add New Student — ${ctpEsc(className)}</h3><div class="ctp-form"><label>Student ID<input id="ctpAddUpperId" maxlength="24" placeholder="Example: G6001"></label><label>Student Name<input id="ctpAddUpperName" maxlength="140"></label><label>Initial Portfolio Password<input id="ctpAddUpperPassword" type="password" minlength="6" autocomplete="new-password" placeholder="Minimum 6 characters"></label><label>Date of Birth (B.S.)<input id="ctpAddUpperDob" type="text" inputmode="text" maxlength="10" placeholder="2076-03-02"></label><label style="grid-column:1/-1">Parent / Guardian Name<input id="ctpAddUpperGuardian" maxlength="160"></label><div class="ctp-form-actions"><button class="ctp-btn green" onclick="ctpAddUpperStudent()">✓ ADD STUDENT</button><button class="ctp-btn light" onclick="ctpBackToList()">Cancel</button></div></div><div class="ctp-file-note">The Class Teacher sets the initial password once. Only Admin can reset it later.</div>`;host.scrollIntoView({behavior:"smooth",block:"start"});
+  const className=document.getElementById("ctpTeacherClass")?.value;if(!CTP_UPPER_CLASSES.includes(className))return;ctpEditingStudent=null;document.querySelector("#ctpTeacherPopup .ctp-toolbar")?.classList.add("ctp-hidden");document.getElementById("ctpTeacherStudents")?.classList.add("ctp-hidden");const host=document.getElementById("ctpTeacherEditor");host.classList.remove("ctp-hidden");host.innerHTML=`<button class="ctp-btn light" onclick="ctpBackToList()">← Back to ${ctpEsc(className)} Student List</button><h3>➕ Add New Student — ${ctpEsc(className)}</h3><div class="ctp-form"><label>Student ID<input id="ctpAddUpperId" maxlength="24" placeholder="Example: G6001"></label><label>Student Name<input id="ctpAddUpperName" maxlength="140"></label><label>Initial Portfolio Password<input id="ctpAddUpperPassword" type="password" minlength="6" autocomplete="new-password" placeholder="Minimum 6 characters"></label><label>Date of Birth (B.S.)<input id="ctpAddUpperDob" placeholder="2076-03-02" type="text" inputmode="numeric" maxlength="10" autocomplete="off"></label><label style="grid-column:1/-1">Parent / Guardian Name<input id="ctpAddUpperGuardian" maxlength="160"></label><div class="ctp-form-actions"><button class="ctp-btn green" onclick="ctpAddUpperStudent()">✓ ADD STUDENT</button><button class="ctp-btn light" onclick="ctpBackToList()">Cancel</button></div></div><div class="ctp-file-note">The Class Teacher sets the initial password once. Only Admin can reset it later.</div>`;host.scrollIntoView({behavior:"smooth",block:"start"});
 }
 async function ctpAddUpperStudent(){
   const className=document.getElementById("ctpTeacherClass").value,id=document.getElementById("ctpAddUpperId").value.trim().toUpperCase(),name=document.getElementById("ctpAddUpperName").value.trim().toUpperCase(),password=document.getElementById("ctpAddUpperPassword").value,dob=document.getElementById("ctpAddUpperDob").value.trim(),guardian=document.getElementById("ctpAddUpperGuardian").value.trim();
@@ -10601,7 +10657,7 @@ function ctpRenderUpperPublicProfile(s){
 
 function ctpEnhanceUpperAdminRows(){document.querySelectorAll('#adminStudentList button[onclick^="umeOpenAdminUpperStudentEdit"]').forEach(button=>{if(button.parentElement.querySelector(".ctp-upper-manage"))return;const match=button.getAttribute("onclick").match(/'([^']+)'/);if(!match)return;const manage=document.createElement("button");manage.type="button";manage.className="ctp-upper-manage";manage.textContent="Portfolio / Password";manage.onclick=()=>ctpAdminOpenUpperProfile(match[1]);button.parentElement.insertBefore(manage,button);});}
 const ctpUpperPreviousRenderAdmin=renderAdminStudentList;renderAdminStudentList=function(){const result=ctpUpperPreviousRenderAdmin();setTimeout(ctpEnhanceUpperAdminRows,100);return result;};
-async function ctpAdminOpenUpperProfile(studentId){try{const rows=await ctpRpc(ctpDb("admin"),"portfolio_admin_get_upper_profile",{p_student_id:studentId});if(!rows?.[0])throw new Error("Student profile not found.");ctpAdminUpperProfile=rows[0];const s=rows[0],body=document.getElementById("ctpUpperAdminBody");body.innerHTML=`<div class="ctp-profile-head"><div id="ctpAdminUpperPhoto" class="ctp-profile-photo">👤</div><div><h3>${ctpEsc(s.name)}</h3><div>${ctpEsc(s.student_id)} • ${ctpEsc(s.class_name)}</div><button class="ctp-btn" style="margin-top:10px" onclick="ctpAdminUpperPhotoUpload('profile')">📷 Upload / Replace Photo</button></div></div><div class="ctp-form"><label>Student Name<input id="ctpAdminUpperName" value="${ctpEsc(s.name)}"></label><label>Date of Birth (B.S.)<input id="ctpAdminUpperDob" value="${ctpEsc(s.dob||"")}" placeholder="2076-03-02"></label><label style="grid-column:1/-1">Parent / Guardian<input id="ctpAdminUpperGuardian" value="${ctpEsc(s.guardian||"")}"></label><label style="grid-column:1/-1">New Password (leave blank to keep current)<input id="ctpAdminUpperPassword" type="password" minlength="6" autocomplete="new-password" placeholder="Minimum 6 characters"></label><div class="ctp-form-actions"><button class="ctp-btn green" onclick="ctpAdminSaveUpperProfile()">✓ SAVE / RESET PASSWORD</button><button class="ctp-btn" style="background:#b42318" onclick="ctpAdminDeleteUpperProfile()">🗑 DELETE STUDENT</button></div></div><h3>Monthly Progress Photos</h3><div class="ctp-photo-actions">${Array.from({length:12},(_,i)=>`<div class="ctp-photo-card"><strong>Month ${i+1}</strong><div id="ctpAdminUpperMonth${i+1}" class="ctp-month-preview">Loading...</div><button class="ctp-btn light" onclick="ctpAdminUpperPhotoUpload('month',${i+1})">Upload / Replace</button></div>`).join("")}</div>`;document.getElementById("ctpUpperAdminPopup").style.display="flex";document.body.style.overflow="hidden";ctpSetPreview("ctpAdminUpperPhoto",s.student_id,"profile");Array.from({length:12},(_,i)=>ctpSetPreview(`ctpAdminUpperMonth${i+1}`,s.student_id,"month",i+1));}catch(error){alert(error.message||"Profile could not be opened.");}}
+async function ctpAdminOpenUpperProfile(studentId){try{const rows=await ctpRpc(ctpDb("admin"),"portfolio_admin_get_upper_profile",{p_student_id:studentId});if(!rows?.[0])throw new Error("Student profile not found.");ctpAdminUpperProfile=rows[0];const s=rows[0],body=document.getElementById("ctpUpperAdminBody");body.innerHTML=`<div class="ctp-profile-head"><div id="ctpAdminUpperPhoto" class="ctp-profile-photo">👤</div><div><h3>${ctpEsc(s.name)}</h3><div>${ctpEsc(s.student_id)} • ${ctpEsc(s.class_name)}</div><button class="ctp-btn" style="margin-top:10px" onclick="ctpAdminUpperPhotoUpload('profile')">📷 Upload / Replace Photo</button></div></div><div class="ctp-form"><label>Student Name<input id="ctpAdminUpperName" value="${ctpEsc(s.name)}"></label><label>Date of Birth (B.S.)<input id="ctpAdminUpperDob" value="${ctpEsc(s.dob||"")}" placeholder="2076-03-02" type="text" inputmode="numeric" maxlength="10" autocomplete="off"></label><label style="grid-column:1/-1">Parent / Guardian<input id="ctpAdminUpperGuardian" value="${ctpEsc(s.guardian||"")}"></label><label style="grid-column:1/-1">New Password (leave blank to keep current)<input id="ctpAdminUpperPassword" type="password" minlength="6" autocomplete="new-password" placeholder="Minimum 6 characters"></label><div class="ctp-form-actions"><button class="ctp-btn green" onclick="ctpAdminSaveUpperProfile()">✓ SAVE / RESET PASSWORD</button><button class="ctp-btn" style="background:#b42318" onclick="ctpAdminDeleteUpperProfile()">🗑 DELETE STUDENT</button></div></div><h3>Monthly Progress Photos</h3><div class="ctp-photo-actions">${Array.from({length:12},(_,i)=>`<div class="ctp-photo-card"><strong>Month ${i+1}</strong><div id="ctpAdminUpperMonth${i+1}" class="ctp-month-preview">Loading...</div><button class="ctp-btn light" onclick="ctpAdminUpperPhotoUpload('month',${i+1})">Upload / Replace</button></div>`).join("")}</div>`;document.getElementById("ctpUpperAdminPopup").style.display="flex";document.body.style.overflow="hidden";ctpSetPreview("ctpAdminUpperPhoto",s.student_id,"profile");Array.from({length:12},(_,i)=>ctpSetPreview(`ctpAdminUpperMonth${i+1}`,s.student_id,"month",i+1));}catch(error){alert(error.message||"Profile could not be opened.");}}
 function ctpCloseUpperAdmin(){document.getElementById("ctpUpperAdminPopup").style.display="none";document.body.style.overflow="hidden";ctpAdminUpperProfile=null;}
 async function ctpAdminSaveUpperProfile(){if(!ctpAdminUpperProfile)return;const name=document.getElementById("ctpAdminUpperName").value.trim(),dob=document.getElementById("ctpAdminUpperDob").value.trim(),guardian=document.getElementById("ctpAdminUpperGuardian").value.trim(),password=document.getElementById("ctpAdminUpperPassword").value;if(!name)return;if(dob&&!/^\d{4}-\d{2}-\d{2}$/.test(dob)){alert("Use B.S. DOB format YYYY-MM-DD.");return;}if(password&&password.length<6){alert("Password needs at least 6 characters.");return;}if(!confirm("Save student details"+(password?" and reset password?":"?")))return;try{await ctpRpc(ctpDb("admin"),"portfolio_admin_save_upper_profile",{p_student_id:ctpAdminUpperProfile.student_id,p_name:name,p_dob:dob||null,p_guardian:guardian||null,p_new_password:password||null});alert("Student Portfolio updated successfully.");ctpCloseUpperAdmin();renderAdminStudentList();}catch(error){alert(error.message||"Save failed.");}}
 async function ctpAdminDeleteUpperProfile(){if(!ctpAdminUpperProfile||!confirm(`Delete ${ctpAdminUpperProfile.name} from active Roster and Portfolio?\n\nSubmitted Marks will remain preserved.`))return;try{await ctpRpc(ctpDb("admin"),"portfolio_admin_delete_upper_student",{p_student_id:ctpAdminUpperProfile.student_id});alert("Student removed. Submitted Marks remain preserved.");ctpCloseUpperAdmin();if(typeof umeLoadAdminUpperStudents==="function")await umeLoadAdminUpperStudents();renderAdminStudentList();}catch(error){alert(error.message||"Delete failed.");}}
@@ -12853,3 +12909,91 @@ const IN=(()=>{
     };
   });
 })();
+
+/* Student birthday dashboard and mobile B.S. date entry */
+(()=>{
+ const dobIds=new Set(['staffEditDobBS','studentEditDob','ctpEditDob','ctpAddUpperDob','ctpAdminUpperDob','umeAdminUpperDob']);
+ function formatDob(v){const d=String(v).replace(/[०-९]/g,x=>'०१२३४५६७८९'.indexOf(x)).replace(/[^0-9]/g,'').slice(0,8);return d.slice(0,4)+(d.length>4?'-'+d.slice(4,6):'')+(d.length>6?'-'+d.slice(6):'');}
+ document.addEventListener('input',e=>{const el=e.target;if(!dobIds.has(el.id)||e.isComposing)return;const pos=el.selectionStart??el.value.length;const count=el.value.slice(0,pos).replace(/[^0-9०-९]/g,'').length;const v=formatDob(el.value);if(v!==el.value){el.value=v;let i=0,n=0;while(i<v.length&&n<count){if(/\d/.test(v[i]))n++;i++;}el.setSelectionRange(i,i);}},true);
+ let epoch=0,day='',user='',last=0,busy=false,signature='',cache=new Map();
+ const host=()=>document.getElementById('studentBirthdayHost');
+ const rpc=(name,args={})=>birthdayRpc(initStaffSupabase(),name,args);
+ const active=()=>birthdayIsOpen();
+ const key=()=>String(staffAuthSession?.user?.id||loggedInStaff?.username||'');
+ function clear(){epoch++;releasePhotos();signature='';cache.clear();const h=host();if(h){h.replaceChildren();h.hidden=true;}}
+ function current(g){return g===epoch&&active()&&day===birthdayNepalDay()&&user===key();}
+ function node(tag,cls,txt){const n=document.createElement(tag);if(cls)n.className=cls;if(txt!=null)n.textContent=txt;return n;}
+ const photoUrls=new Set();
+ function releasePhotos(){for(const url of photoUrls)URL.revokeObjectURL(url);photoUrls.clear();}
+ async function photo(row,img,g){
+   if(!current(g)||!img.isConnected||img.dataset.loading==='1'||!img.hidden)return;
+   img.dataset.loading='1';
+   const valid=()=>current(g)&&img.isConnected;
+   const path=cloudPath(row.student_id,'profile');
+   let objectUrl='';
+   function show(url){return new Promise(resolve=>{img.onload=()=>{if(valid()){img.hidden=false;resolve(true);}else resolve(false);};img.onerror=()=>{img.hidden=true;resolve(false);};img.src=url;});}
+   try{
+     const bucket=initStaffSupabase().storage.from(STUDENT_STORAGE_CONFIG.bucket);
+     try{
+       const {data,error}=await bucket.download(path);
+       if(error||!data)throw error||new Error('No photo data');
+       if(!valid())return;
+       objectUrl=URL.createObjectURL(data);photoUrls.add(objectUrl);
+       if(await show(objectUrl))return;
+       URL.revokeObjectURL(objectUrl);photoUrls.delete(objectUrl);objectUrl='';
+     }catch(e){if(valid())console.debug('Birthday photo download unavailable:',e.message);}
+     if(!valid())return;
+     const {data,error}=await bucket.createSignedUrl(path,900);
+     if(!valid())return;
+     if(error||!data?.signedUrl)throw error||new Error('No photo link');
+     if(!await show(data.signedUrl))throw new Error('Photo image could not be displayed');
+   }catch(e){if(valid())console.warn('Student birthday photo unavailable:',e.message);}
+   finally{delete img.dataset.loading;}
+ }
+
+ async function wishes(row,box,status,g){try{const list=await rpc('student_birthday_list_wishes',{p_student_id:row.student_id});if(!current(g)||!box.isConnected)return;box.replaceChildren();for(const w of list||[]){const item=node('div','sb-wish');item.append(node('strong','',w.author_name),node('p','',w.message));box.append(item);}if(!list?.length)box.append(node('p','sb-empty','Be the first to send a wish!'));}catch(e){if(current(g)&&box.isConnected)status.textContent='Wishes could not be loaded. Try again.';}}
+ function render(rows,g){const h=host();const sig=JSON.stringify(rows);if(sig===signature)return;releasePhotos();signature=sig;h.replaceChildren();h.hidden=!rows.length;cache.clear();if(!rows.length)return;
+ const head=node('div','sb-heading');head.append(node('h2','','🎂 Today’s Student Birthdays'),node('p','',`${rows.length} student${rows.length===1?'':'s'} celebrating today · St. Augustine School Family`));h.append(head);
+ const order=['Nursery','LKG','UKG',...Array.from({length:10},(_,i)=>`Class ${i+1}`)];
+ for(const cls of order){const group=rows.filter(r=>r.class_name===cls);if(!group.length)continue;const section=node('div','sb-group');section.append(node('h3','sb-class',`${cls} · ${group.length}`));const grid=node('div','sb-grid');section.append(grid);h.append(section);
+ for(const row of group){const card=node('article','sb-card'),top=node('div','sb-top'),avatar=node('div','sb-avatar','🎂'),img=node('img');img.alt='';img.hidden=true;img.loading='eager';avatar.append(img);const name=node('div','sb-name');name.append(node('strong','',row.name),node('p','','Happy Birthday! 🎉'));top.append(avatar,name);card.append(top);
+ const detail=node('details','sb-details'),summary=node('summary','','💌 Birthday Wishes / Send Wish');detail.append(summary);const form=node('form','sb-form'),input=node('textarea'),button=node('button','','Send Wish ✨'),status=node('p','sb-status'),list=node('div','sb-list');input.rows=2;input.maxLength=500;input.required=true;input.placeholder='Write your birthday wish…';input.setAttribute('aria-label','Birthday wish for '+row.name);button.type='submit';status.setAttribute('role','status');form.append(input,button);detail.append(form,status,list);card.append(detail);grid.append(card);cache.set(row.student_id,{row,detail,list,status,img});
+ detail.addEventListener('toggle',()=>{if(detail.open)wishes(row,list,status,g);});form.addEventListener('submit',async e=>{e.preventDefault();if(!current(g)||!input.value.trim())return;button.disabled=true;status.textContent='Sending…';try{await rpc('student_birthday_send_wish',{p_student_id:row.student_id,p_day_bs:row.day_bs,p_message:input.value.trim()});if(!current(g))return;input.value='';status.textContent='Birthday wish saved!';await wishes(row,list,status,g);}catch(e){if(current(g))status.textContent=e.message||'Wish could not be saved.';}finally{button.disabled=false;}});
+ }} }
+ async function tick(){const h=host();if(!h)return;if(!active()){if(user||!h.hidden){clear();user='';last=0;}return;}const d=birthdayNepalDay(),u=key();if(d!==day||u!==user){clear();day=d;user=u;last=0;}if(busy||Date.now()-last<30000)return;busy=true;last=Date.now();const g=epoch;try{const rows=await rpc('student_birthday_today');if(!current(g))return;render(Array.isArray(rows)?rows:[],g);for(const item of cache.values()){photo(item.row,item.img,g);if(item.detail.open)wishes(item.row,item.list,item.status,g);}}catch(e){if(current(g)){clear();console.warn('Student birthday unavailable:',e.message);}}finally{busy=false;}}
+ document.addEventListener('DOMContentLoaded',()=>{setInterval(tick,1000);document.addEventListener('visibilitychange',()=>{if(!document.hidden){last=0;tick();}});window.addEventListener('focus',()=>{last=0;tick();});});
+})();
+
+/* Upper class admin profile photo — independent of roster and birthday records. */
+async function saUpperPhotoOpen(studentId){
+  if(!studentAdminSession?.access_token)return;
+  const row=umeAdminUpperStudents.find(s=>s.student_id===studentId);if(!row)return;
+  if(document.getElementById('saUpperPhotoDialog'))return;
+  const dialog=document.createElement('dialog');dialog.id='saUpperPhotoDialog';
+  dialog.innerHTML='<div class="sa-photo-panel"><h3>Student Profile Photo</h3><p class="sa-photo-name"></p><div class="sa-photo-preview">👤</div><label>Choose Photo (JPG, PNG, WebP)<input type="file" accept="image/jpeg,image/png,image/webp"></label><p class="sa-photo-status" role="status"></p><div class="sa-photo-actions"><button type="button" class="sa-photo-save" disabled>UPLOAD / REPLACE PHOTO</button><button type="button" class="sa-photo-close">CLOSE</button></div></div>';
+  document.body.append(dialog);const name=dialog.querySelector('.sa-photo-name'),preview=dialog.querySelector('.sa-photo-preview'),picker=dialog.querySelector('input'),status=dialog.querySelector('.sa-photo-status'),save=dialog.querySelector('.sa-photo-save'),close=dialog.querySelector('.sa-photo-close');
+  name.textContent=row.name+' • '+row.class_name;let busy=false,selected=null,objectUrl='',generation=0;
+  function show(url){preview.replaceChildren();if(!url){preview.textContent='👤';return;}const img=document.createElement('img');img.alt='Student profile photo';img.onerror=()=>{if(img.isConnected){preview.textContent='👤';status.textContent='Photo link was obtained but the image could not be displayed.';}};img.src=url;preview.append(img);}
+  function release(){if(objectUrl){URL.revokeObjectURL(objectUrl);objectUrl='';}}
+  dialog.addEventListener('close',()=>{release();dialog.remove();});dialog.addEventListener('cancel',e=>{if(busy)e.preventDefault();});close.onclick=()=>{if(!busy)dialog.close();};dialog.showModal();
+  const path=cloudPath(studentId,'profile');
+  async function refresh(){
+    const g=++generation;const valid=()=>dialog.isConnected&&g===generation&&!selected;
+    if(valid())status.textContent='Loading existing profile photo…';
+    try{
+      const bucket=ctpDb('admin').storage.from(STUDENT_STORAGE_CONFIG.bucket);
+      // The existing canonical path is students/<student ID>/profile.jpg.
+      // Download via the authenticated SDK first; no public URL or policy change.
+      const {data,error}=await bucket.download(path);
+      if(!valid())return;
+      if(error||!data)throw error||new Error('No photo data returned');
+      release();objectUrl=URL.createObjectURL(data);show(objectUrl);status.textContent='Existing profile photo loaded.';
+    }catch(first){
+      try{const {data,error}=await ctpDb('admin').storage.from(STUDENT_STORAGE_CONFIG.bucket).createSignedUrl(path,120);if(!valid())return;if(error||!data?.signedUrl)throw error||new Error('No signed URL returned');show(data.signedUrl);status.textContent='Existing photo link loaded.';}
+      catch(second){if(valid()){show('');status.textContent='Existing photo could not be loaded: '+(first.message||first)+' | '+(second.message||second)+' | '+path;}}
+    }
+  }
+  picker.onchange=()=>{++generation;release();selected=picker.files?.[0]||null;save.disabled=!selected;status.textContent='';if(selected){objectUrl=URL.createObjectURL(selected);show(objectUrl);}else refresh();};
+  save.onclick=async()=>{if(busy||!selected||!studentAdminSession?.access_token)return;busy=true;save.disabled=true;close.disabled=true;picker.disabled=true;status.textContent='Uploading photo…';try{const blob=await ctpCompressPhoto(selected);if(!studentAdminSession?.access_token)throw new Error('Admin session ended. Log in again.');const {error}=await ctpDb('admin').storage.from(STUDENT_STORAGE_CONFIG.bucket).upload(path,blob,{contentType:'image/jpeg',cacheControl:'60',upsert:true});if(error)throw error;studentSignedUrlCache.clear();selected=null;picker.value='';release();status.textContent='✓ Profile photo saved successfully.';await refresh();}catch(e){status.textContent='Upload failed: '+(e.message||'Unknown error');}finally{busy=false;save.disabled=!selected;close.disabled=false;picker.disabled=false;}};
+  refresh();
+}
