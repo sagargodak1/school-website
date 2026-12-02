@@ -62,3 +62,14 @@ body.dark-mode .rd-next-info{background:#25415c}body.dark-mode .rd-active-line{b
 /* V8: make the currently active teacher's name green in every staff roster. */
 .rd-current-teacher-name{color:#15803d!important;font-weight:800}
 body.dark-mode .rd-current-teacher-name{color:#86efac!important}
+
+/* Admin-only visual alignment; existing staff view unchanged. */
+body.student-admin-mode #websiteAdminPanel .website-admin-tabs>#rdAdminEntry:not([hidden]){display:flex!important;background:#fff!important;color:#17324d!important;border:1px solid #d7e3ee!important;padding:12px 44px 12px 15px!important;border-radius:13px!important;font-weight:850!important}
+body.dark-mode.student-admin-mode #websiteAdminPanel .website-admin-tabs>#rdAdminEntry:not([hidden]){background:#243342!important;color:#eaf2f8!important;border-color:#405467!important}
+#roadDutyPopup.rd-admin-view .rd-panel{width:min(1100px,94vw)!important;max-width:1100px!important;box-sizing:border-box;border-radius:18px!important;background:#f6f9fc;position:relative}
+#roadDutyPopup.rd-admin-view .rd-panel h2{background:#123c69;color:#fff!important;border-radius:12px;padding:18px 50px 18px 18px;margin:0 0 15px!important}
+#roadDutyPopup.rd-admin-view .rd-close{color:#fff;right:34px;top:26px}
+#roadDutyPopup.rd-admin-view #rdStaffView,#roadDutyPopup.rd-admin-view #rdManage,#roadDutyPopup.rd-admin-view #rdAdminOnly{background:white;border:1px solid #dce6ef;border-radius:14px;padding:16px;margin:14px 0}
+#roadDutyPopup.rd-admin-view .rd-panel h3{margin:4px 0 12px}#roadDutyPopup.rd-admin-view .rd-panel hr{display:none}
+body.dark-mode #roadDutyPopup.rd-admin-view .rd-panel,body.dark-mode #roadDutyPopup.rd-admin-view section{background:#1d2935!important;border-color:#405467!important}
+@media(max-width:650px){#roadDutyPopup.rd-admin-view .rd-panel{width:96vw!important}#roadDutyPopup.rd-admin-view .rd-close{right:26px;top:20px}}

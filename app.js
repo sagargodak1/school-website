@@ -2270,14 +2270,19 @@ async function restoreStudentAdminSession(){
         await loadPublicStudentsFromSupabase();
     }
 
-    c.auth.onAuthStateChange(async (_event,session)=>{
+    let adminAuthRevision=0;
+    c.auth.onAuthStateChange((_event,session)=>{
+        const revision=++adminAuthRevision;
         studentAdminSession=isWebsiteAdminSession(session)?session:null;
         setStudentAdminUI(!!studentAdminSession,studentAdminSession?.user?.email||"");
-        if(studentAdminSession){
-            await loadAdminStudentsFromSupabase();
-        }else{
-            await loadPublicStudentsFromSupabase();
-        }
+        // Supabase requests must run after the auth callback releases its lock.
+        setTimeout(async()=>{
+            if(revision!==adminAuthRevision)return;
+            try{
+                if(studentAdminSession) await loadAdminStudentsFromSupabase();
+                else await loadPublicStudentsFromSupabase();
+            }catch(error){console.error("Admin session data refresh failed:",error);}
+        },0);
     });
 }
 document.addEventListener("DOMContentLoaded",()=>{
@@ -9978,30 +9983,32 @@ function umeBuildAdminShell(){
   host.innerHTML=`<div class="admin-section-head"><div><h3>📘 Unified Marks Entry Management</h3><p>Nursery to Class 10 • Combined Class packages received from Class Teachers.</p></div><button type="button" class="admin-mini-btn" onclick="renderAdminMarks()">↻ Refresh</button></div><div class="ume-card"><h4>Class Teacher Management</h4><p class="ume-subtitle">Choose any Staff from the complete Staff list. The selected person must have a working Staff Login ID.</p><div id="umeAdminTeacherMap" class="ume-group-list"></div></div><div class="ume-card"><h4>Class Packages</h4><p class="ume-subtitle">Choose a Class to see only its received packages. View, export one combined Excel, return for correction, or permanently delete completed packages.</p><div id="umeAdminClassFilter" class="ume-class-filter" aria-label="Filter Admin Marks packages by Class"></div><div id="umeAdminGroups" class="ume-group-list"><div class="ume-empty">Loading packages...</div></div></div><div id="umeAdminDetail"></div>`;
   umeAdminShellReady=true;
 }
-function umeAllStaffChoices(){
-  const choices=new Map();
-  if(typeof STAFF_LOGIN_DIRECTORY==="object")Object.entries(STAFF_LOGIN_DIRECTORY).forEach(([id,staff])=>choices.set(id,{id,name:staff.name||id,designation:staff.designation||"Staff"}));
-  if(typeof adminManagedStaff==="object")Object.entries(adminManagedStaff).forEach(([key,staff])=>{
-    const id=String(staff.staffKey||key||"").trim().toLowerCase();if(!id)return;
-    const previous=choices.get(id)||{};choices.set(id,{id,name:staff.name||previous.name||id,designation:staff.designation||previous.designation||"Staff"});
-  });
-  return [...choices.values()].sort((a,b)=>String(a.name).localeCompare(String(b.name),undefined,{sensitivity:"base"}));
+// Central directory is used only for new staff selections, never historical data.
+async function centralMarksExamActiveStaff(db){
+  if(!db)throw new Error("Staff directory unavailable.");
+  const {data,error}=await db.rpc("central_staff_directory_v1");
+  if(error)throw error;
+  if(!Array.isArray(data))throw new Error("Staff directory unavailable.");
+  return data.filter(r=>r.internal_id&&r.name).map(r=>({id:String(r.internal_id),name:String(r.name),designation:r.designation||"Staff",category:r.category||null}));
 }
+let umeActiveStaffChoices=[];
+function umeAllStaffChoices(){return umeActiveStaffChoices.slice().sort((a,b)=>a.name.localeCompare(b.name));}
 function umeRenderAdminClassTeacherMap(){
   const host=document.getElementById("umeAdminTeacherMap");if(!host)return;
   const staff=umeAllStaffChoices();
   host.innerHTML=UME_CLASSES.map((className,index)=>{
     const current=umeAdminClassTeachers.find(row=>row.class_name===className);
     const options=[...staff];
-    if(current&&!options.some(item=>item.id===current.staff_id))options.push({id:current.staff_id,name:current.staff_name,designation:"Current Class Teacher"});
-    return `<div class="ume-subject-row"><div><strong>${umeEscape(className)}</strong><div class="ume-meta">Current: ${umeEscape(current?.staff_name||"Not Assigned")} ${current?.staff_id?`• ${umeEscape(current.staff_id)}`:""}</div></div><label class="ume-field">Select Staff<select id="umeAdminClassTeacherSelect${index}">${options.map(item=>`<option value="${umeEscape(item.id)}" ${item.id===current?.staff_id?"selected":""}>${umeEscape(item.name)} — ${umeEscape(item.id)} — ${umeEscape(item.designation)}</option>`).join("")}</select></label><div class="ume-row-actions"><button type="button" class="ume-btn ume-primary" onclick="umeSaveClassTeacherAssignment(${index})">SAVE ASSIGNMENT</button></div></div>`;
+    // Existing assignment remains visible in Current; it is not an eligible new choice.
+    return `<div class="ume-subject-row"><div><strong>${umeEscape(className)}</strong><div class="ume-meta">Current: ${umeEscape(current?.staff_name||"Not Assigned")} ${current?.staff_id?`• ${umeEscape(current.staff_id)}`:""}</div></div><label class="ume-field">Select Staff<select id="umeAdminClassTeacherSelect${index}"><option value="">Select Staff</option>${options.map(item=>`<option value="${umeEscape(item.id)}" ${item.id===current?.staff_id?"selected":""}>${umeEscape(item.name)} — ${umeEscape(item.id)} — ${umeEscape(item.designation)}</option>`).join("")}</select></label><div class="ume-row-actions"><button type="button" class="ume-btn ume-primary" onclick="umeSaveClassTeacherAssignment(${index})" ${options.length?"":"disabled"}>SAVE ASSIGNMENT</button></div></div>`;
   }).join("");
 }
 async function umeSaveClassTeacherAssignment(index){
   const className=UME_CLASSES[index],select=document.getElementById(`umeAdminClassTeacherSelect${index}`),selectedId=select?.value;
   const current=umeAdminClassTeachers.find(row=>row.class_name===className);
-  const staff=umeAllStaffChoices().find(item=>item.id===selectedId)||(current?.staff_id===selectedId?{id:current.staff_id,name:current.staff_name}:null);
-  if(!className||!staff)return;
+  let staff;
+  try{staff=(await centralMarksExamActiveStaff(umeAdminDb())).find(item=>item.id===selectedId);}catch(e){alert("Staff directory unavailable. Please refresh.");return;}
+  if(!className||!staff){alert("Select an active Staff member.");return;}
   if(!confirm(`Assign ${staff.name} as Class Teacher of ${className}?`))return;
   try{await umeRpc(umeAdminDb(),"ume_admin_set_class_teacher",{p_class_name:className,p_staff_id:staff.id,p_staff_name:staff.name});await renderAdminMarks();alert(`${staff.name} is now the Class Teacher of ${className}.`);}catch(error){alert("Class Teacher could not be changed: "+(error.message||"Unknown error"));}
 }
@@ -10011,7 +10018,10 @@ renderAdminMarks=async function(){
   const host=document.getElementById("umeAdminGroups"),map=document.getElementById("umeAdminTeacherMap"),detail=document.getElementById("umeAdminDetail");host.innerHTML='<div class="ume-empty">Loading packages...</div>';detail.innerHTML="";
   try{
     const [teachers,rows]=await Promise.all([umeRpc(umeAdminDb(),"ume_get_class_teachers"),umeRpc(umeAdminDb(),"ume_list_final_projects")]);
-    umeAdminClassTeachers=teachers;umeRenderAdminClassTeacherMap();
+    umeAdminClassTeachers=teachers;
+    umeActiveStaffChoices=[];
+    try{umeActiveStaffChoices=await centralMarksExamActiveStaff(umeAdminDb());}catch(e){console.warn("Staff directory unavailable",e);}
+    umeRenderAdminClassTeacherMap();
     umeAdminRows=(rows||[]).filter(row=>row.status==="submitted_to_admin");umeRenderPackageClassFilter("admin");umeRenderGroupCards("admin",umeRoleGroups("admin"),host);
   }catch(error){host.innerHTML=`<div class="ume-empty">Could not load Unified Marks: ${umeEscape(error.message||"Unknown error")}. Run the supplied final SQL first.</div>`;}
 };
@@ -10403,11 +10413,32 @@ staffLogin=async function(){
   if(submit)submit.disabled=true;
   showStaffMessage("Signing in...","success");
   try {
-    // This test uses a four-character browser-only visual check. It is NOT server-side CAPTCHA protection.
-    // Leave Supabase Auth CAPTCHA DISABLED for this test; enabling it would reject this login.
-    const {data,error}=await client.auth.signInWithPassword({
-      email:staffInternalEmail(username),password
-    });
+    // Local V4: resolve the mutable login ID on the server, never in the browser.
+    // Existing Supabase session storage and stable internal identity are preserved.
+    const controller=new AbortController();
+    const timeout=setTimeout(()=>controller.abort(),20000);
+    let response, payload;
+    try {
+      response=await fetch(STUDENT_STORAGE_CONFIG.url.replace(/\/$/,"")+"/functions/v1/central-staff-login",{
+        method:"POST",cache:"no-store",signal:controller.signal,
+        headers:{"Content-Type":"application/json","apikey":STUDENT_STORAGE_CONFIG.anonKey},
+        body:JSON.stringify({loginId:username,password})
+      });
+      payload=await response.json();
+    } finally {clearTimeout(timeout);}
+    if(response.status===429){showStaffMessage("Too many login attempts. Try again later.");return;}
+    if(!response.ok){
+      if(response.status===401 && payload?.error==="Invalid Login ID or Password."){
+        const state=staffSecureRecordFailure(username);
+        if(state.locked)staffSecureShowLock(username);
+        else showStaffMessage(`Login failed. ${state.remaining} attempt(s) remaining.`);
+      }else showStaffMessage("Login service unavailable. Please retry.");
+      return;
+    }
+    if(payload?.ok!==true || typeof payload.access_token!=="string" || typeof payload.refresh_token!=="string"){
+      showStaffMessage("Login service returned an unexpected response.");return;
+    }
+    const {data,error}=await client.auth.setSession({access_token:payload.access_token,refresh_token:payload.refresh_token});
     if(error||!data?.session){
       // Only count confirmed invalid credentials; connectivity/CAPTCHA failures
       // must not penalize a teacher's password-attempt counter.
@@ -10420,8 +10451,10 @@ staffLogin=async function(){
       }else showStaffMessage("Login could not be completed. Check your connection and try again.");
       return;
     }
-    const sessionUsername=normalizeStaffId((data.user?.email||"").split("@")[0]);
-    const profile=sessionUsername===username?await umeResolveStaffLoginProfile(sessionUsername):null;
+    const sessionEmail=String(data.user?.email||"").toLowerCase();
+    const sessionUsername=normalizeStaffId(sessionEmail.split("@")[0]);
+    const profile=sessionUsername && sessionEmail===staffInternalEmail(sessionUsername)
+      ? await umeResolveStaffLoginProfile(sessionUsername):null;
     if(!profile){await client.auth.signOut();showStaffMessage("This account is not authorized for staff access.");return;}
     staffSecureClearFailures(username);
     staffAuthSession=data.session;loggedInStaff={username:sessionUsername,...profile};
@@ -10444,10 +10477,22 @@ restoreStaffSession=async function(){
     else{await client.auth.signOut();staffAuthSession=null;loggedInStaff=null;}
   }
   updateStaffLoginUI();
-  client.auth.onAuthStateChange(async(_event,nextSession)=>{
-    if(nextSession?.user?.email){const username=normalizeStaffId(nextSession.user.email.split("@")[0]),profile=await umeResolveStaffLoginProfile(username);if(profile){staffAuthSession=nextSession;loggedInStaff={username,...profile};}else{staffAuthSession=null;loggedInStaff=null;}}
-    else{staffAuthSession=null;loggedInStaff=null;}
-    updateStaffLoginUI();
+  let staffAuthRevision=0;
+  client.auth.onAuthStateChange((_event,nextSession)=>{
+    const revision=++staffAuthRevision;
+    if(!nextSession?.user?.email){staffAuthSession=null;loggedInStaff=null;updateStaffLoginUI();return;}
+    if(staffAuthSession?.user?.id!==nextSession.user.id){staffAuthSession=null;loggedInStaff=null;updateStaffLoginUI();}
+    setTimeout(async()=>{
+      if(revision!==staffAuthRevision)return;
+      try{
+        const username=normalizeStaffId(nextSession.user.email.split("@")[0]);
+        const profile=await umeResolveStaffLoginProfile(username);
+        if(revision!==staffAuthRevision)return;
+        if(profile){staffAuthSession=nextSession;loggedInStaff={username,...profile};}
+        else{staffAuthSession=null;loggedInStaff=null;}
+        updateStaffLoginUI();
+      }catch(error){console.error("Staff session data refresh failed:",error);}
+    },0);
   });
 };
 const umePreviousOpenStaffDashboard=openStaffDashboard;
@@ -11241,7 +11286,14 @@ function examActorId(){return examPortalRole==="admin"?"admin":String(window.log
 function examDbError(error){const m=String(error?.message||"Unknown error");if(error?.code==="42P01"||/exam_periods|exam_days|exam_routine_entries|exam_question_status|exam_coordinators/i.test(m))return "Exam Management database is not ready. Run the updated Exam Management SQL once, then refresh.";if(/row-level security|permission denied|policy/i.test(m))return "This account does not have permission for that Exam Management action.";return m}
 function examMessage(message,type="error"){const h=document.getElementById("examStatusMessage");if(!h)return;h.innerHTML=`<div class="${type==="success"?"exam-success":"exam-error"}">${examEscape(message)}</div>`;if(type==="success")setTimeout(()=>{if(h.textContent===message)h.innerHTML=""},2600)}
 function examClearMessage(){const h=document.getElementById("examStatusMessage");if(h)h.innerHTML=""}
-function examPopulateDatalists(){const s=document.getElementById("examSubjectSuggestions");if(s)s.innerHTML=EXAM_SUBJECTS.map(v=>`<option value="${examEscape(v)}"></option>`).join("");const dir=typeof STAFF_LOGIN_DIRECTORY!=="undefined"?STAFF_LOGIN_DIRECTORY:{};const names=[...new Set(Object.values(dir).map(v=>examNormalize(v?.name)).filter(Boolean))].sort((a,b)=>a.localeCompare(b));const t=document.getElementById("examTeacherSuggestions");if(t)t.innerHTML=names.map(v=>`<option value="${examEscape(v)}"></option>`).join("");const c=document.getElementById("examClasswiseSelect");if(c&&c.options.length===1)c.insertAdjacentHTML("beforeend",EXAM_CLASSES.map(v=>`<option value="${examEscape(v)}">${examEscape(v)}</option>`).join(""));const sc=document.getElementById("examCoordinatorStaffSelect");if(sc&&sc.options.length===1)sc.insertAdjacentHTML("beforeend",Object.entries(dir).filter(([id])=>id!==String(typeof PRINCIPAL_STAFF_ID!=="undefined"?PRINCIPAL_STAFF_ID:"joseph")).map(([id,v])=>`<option value="${examEscape(id)}">${examEscape(v.name)} — ${examEscape(v.designation||"Staff")}</option>`).join(""))}
+function examPopulateDatalists(rows=[]){
+  const s=document.getElementById("examSubjectSuggestions");if(s)s.innerHTML=EXAM_SUBJECTS.map(v=>`<option value="${examEscape(v)}"></option>`).join("");
+  const names=[...new Set(rows.map(v=>examNormalize(v.name)).filter(Boolean))].sort((a,b)=>a.localeCompare(b));
+  const t=document.getElementById("examTeacherSuggestions");if(t)t.innerHTML=names.map(v=>`<option value="${examEscape(v)}"></option>`).join("");
+  const c=document.getElementById("examClasswiseSelect");if(c&&c.options.length===1)c.insertAdjacentHTML("beforeend",EXAM_CLASSES.map(v=>`<option value="${examEscape(v)}">${examEscape(v)}</option>`).join(""));
+  const sc=document.getElementById("examCoordinatorStaffSelect");if(sc){sc.innerHTML='<option value="">Select Staff</option>'+rows.filter(v=>v.id!==String(typeof PRINCIPAL_STAFF_ID!=="undefined"?PRINCIPAL_STAFF_ID:"joseph")).map(v=>`<option value="${examEscape(v.id)}">${examEscape(v.name)} — ${examEscape(v.designation||"Staff")}</option>`).join("");}
+}
+async function examRefreshActiveDirectory(){examPopulateDatalists();try{examPopulateDatalists(await centralMarksExamActiveStaff(examDb()));}catch(e){console.warn("Exam staff directory unavailable",e);}}
 async function examResolveStaffRole(){if(examPortalRole==="admin"||examPortalRole==="principal")return;try{const db=examDb(),id=examActorId();if(!db||!id)return;const {data,error}=await db.from("exam_coordinators").select("staff_id,staff_name,enabled").eq("staff_id",id).eq("enabled",true).maybeSingle();if(error&&error.code!=="PGRST116")throw error;if(data?.enabled)examPortalRole="coordinator"}catch(e){console.warn("Exam coordinator role check:",e)}}
 async function openExamManagement(source="staff"){
   const requestedRole=String(source||"staff").toLowerCase();
@@ -11265,7 +11317,7 @@ async function openExamManagement(source="staff"){
   await examResolveStaffRole();
   examClearMessage();
   examCurrentPeriod=null;examDays=[];examEntries=[];examStatuses=[];examPeriodEditId=null;examEditMode=false;
-  examPopulateDatalists();
+  await examRefreshActiveDirectory();
   const p=document.getElementById("examManagementPopup");
   if(!p){
     alert("Exam Management panel could not be opened. Please refresh the page once.");
@@ -11321,7 +11373,7 @@ function examPrintableTracker(){const head=examDays.map(d=>`<th>${examEscape(d.d
 function examPrintCurrent(kind){if(!examCurrentPeriod){examMessage("Select Academic Year and Term first.");return}let title="Exam Routine",html="";if(kind==="routine")html=examPrintableRoutine();else if(kind==="tracker"){title="Question Submission & Printing Tracker";html=examPrintableTracker()}else{const cls=document.getElementById("examClasswiseSelect").value;if(!cls){examMessage("Select a Class first.");return}title=`${cls} — Exam Routine`;html=document.getElementById("examClasswiseHost").innerHTML}const p=examCurrentPeriod,w=window.open("","_blank","width=1200,height=800");if(!w){examMessage("Pop-up was blocked. Allow pop-ups to Print / PDF.");return}w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>${examEscape(title)}</title><style>body{font-family:Arial,sans-serif;padding:24px}.exam-table,.exam-class-routine{width:100%;border-collapse:collapse;font-size:10px}.exam-table th,.exam-table td,.exam-class-routine th,.exam-class-routine td{border:1px solid #888;padding:6px;text-align:center;vertical-align:top}.exam-table th,.exam-class-routine th{background:#eee}.exam-info-line{margin:10px 0}.exam-info-chip{margin-right:8px;font-weight:bold}@page{size:landscape;margin:10mm}</style></head><body><h1>${examEscape(title)}</h1><p>${examEscape(p.academic_year)} • ${examEscape(p.term_name)}</p>${html}<script>window.onload=function(){window.print()}<\/script></body></html>`);w.document.close()}
 function examToggleCoordinatorPanel(force){if(!examIsCoreManager())return;const p=document.getElementById("examCoordinatorPanel"),show=typeof force==="boolean"?force:!p.classList.contains("show");p.classList.toggle("show",show);if(show)examLoadCoordinators()}
 async function examLoadCoordinators(){if(!examIsCoreManager())return;const host=document.getElementById("examCoordinatorList");host.innerHTML='<span class="exam-note">Loading...</span>';try{const {data,error}=await examDb().from("exam_coordinators").select("staff_id,staff_name,enabled,granted_by_name,granted_at").eq("enabled",true).order("staff_name");if(error)throw error;examCoordinatorRows=data||[];host.innerHTML=examCoordinatorRows.length?examCoordinatorRows.map(r=>`<span class="exam-coordinator-chip">${examEscape(r.staff_name||r.staff_id)} <button type="button" onclick="examRemoveCoordinator('${examEscape(r.staff_id)}')">REMOVE</button></span>`).join(""):'<span class="exam-note">No Exam Coordinator access is active.</span>'}catch(e){host.innerHTML=`<span class="exam-error">${examEscape(examDbError(e))}</span>`}}
-async function examGrantCoordinator(){if(!examIsCoreManager())return;const id=document.getElementById("examCoordinatorStaffSelect").value;if(!id){examMessage("Select a Staff member first.");return}const staff=typeof STAFF_LOGIN_DIRECTORY!=="undefined"?STAFF_LOGIN_DIRECTORY[id]:null;if(!staff){examMessage("Staff record not found.");return}try{const now=new Date().toISOString(),r=await examDb().from("exam_coordinators").upsert({staff_id:id,staff_name:staff.name,enabled:true,granted_by_role:examPortalRole,granted_by_name:examActorName(),granted_at:now,updated_at:now},{onConflict:"staff_id"});if(r.error)throw r.error;document.getElementById("examCoordinatorStaffSelect").value="";await examLoadCoordinators();examMessage(`${staff.name} now has Exam Coordinator full control.`,"success")}catch(e){examMessage(examDbError(e))}}
+async function examGrantCoordinator(){if(!examIsCoreManager())return;const id=document.getElementById("examCoordinatorStaffSelect").value;if(!id){examMessage("Select a Staff member first.");return}let staff;try{staff=(await centralMarksExamActiveStaff(examDb())).find(v=>v.id===id);}catch(e){examMessage("Staff directory unavailable. Please refresh.");return}if(!staff){examMessage("Select an active Staff member.");return}try{const now=new Date().toISOString(),r=await examDb().from("exam_coordinators").upsert({staff_id:id,staff_name:staff.name,enabled:true,granted_by_role:examPortalRole,granted_by_name:examActorName(),granted_at:now,updated_at:now},{onConflict:"staff_id"});if(r.error)throw r.error;document.getElementById("examCoordinatorStaffSelect").value="";await examLoadCoordinators();examMessage(`${staff.name} now has Exam Coordinator full control.`,"success")}catch(e){examMessage(examDbError(e))}}
 async function examRemoveCoordinator(id){if(!examIsCoreManager())return;if(!confirm("Remove Exam Coordinator access from this Staff member?"))return;try{const r=await examDb().from("exam_coordinators").delete().eq("staff_id",id);if(r.error)throw r.error;await examLoadCoordinators();examMessage("Exam Coordinator access removed.","success")}catch(e){examMessage(examDbError(e))}}
 document.addEventListener("DOMContentLoaded",()=>{examPopulateDatalists();const adminTabs=document.querySelector("#websiteAdminPanel .website-admin-tabs");if(adminTabs&&!document.getElementById("websiteAdminExamButton")){const b=document.createElement("button");b.id="websiteAdminExamButton";b.type="button";b.innerHTML="📝 Exam Management";b.addEventListener("click",()=>openExamManagement("admin"));adminTabs.appendChild(b)}const quick=document.querySelector("#staffDashboardPopup .staff-dashboard-quick-actions");if(quick&&!document.getElementById("staffDashboardExamAction")){const b=document.createElement("button");b.id="staffDashboardExamAction";b.type="button";b.className="staff-dashboard-action exam";b.innerHTML='<span class="staff-dashboard-action-icon">📝</span><span class="staff-dashboard-action-copy"><strong>Exam Management</strong><small>Routine, submission & class-wise view</small></span><span class="staff-dashboard-action-arrow">→</span>';b.addEventListener("click",()=>openExamManagement((typeof staffDashboardIsPrincipal==="function"&&staffDashboardIsPrincipal())?"principal":"staff"));const marks=document.getElementById("staffDashboardMarksAction");marks?marks.insertAdjacentElement("afterend",b):quick.appendChild(b)}});
 
@@ -12465,23 +12517,26 @@ const IN=(()=>{
  function hasAdminSession(){return !!(typeof studentAdminSession!=='undefined'&&studentAdminSession&&typeof isWebsiteAdminSession==='function'&&isWebsiteAdminSession(studentAdminSession));}
  function principal(){return !!(typeof loggedInStaff!=='undefined'&&loggedInStaff&&typeof staffAuthSession!=='undefined'&&staffAuthSession&&String(loggedInStaff.username).toLowerCase()==='joseph'&&String(staffAuthSession.user?.email||'').toLowerCase()==='joseph@staff.staugustine.edu.np');}
  function authorized(){return s.context==='admin'?hasAdminSession():s.context==='principal'&&principal();}
- function currentStaff(){
-  const map=new Map();
-  const listed=typeof STAFF_LOGIN_DIRECTORY!=='undefined'?STAFF_LOGIN_DIRECTORY:{};
-  const managed=typeof adminManagedStaff!=='undefined'?adminManagedStaff:{};
-  Object.entries(listed).forEach(([id,v])=>map.set(id,{id,name:String(v.name||id),designation:v.designation||'',phone:''}));
-  Object.values(managed||{}).forEach(v=>{
-   const name=String(v?.name||'').trim();if(!name)return;
-   const id=Object.keys(listed).find(k=>String(listed[k]?.name||'').trim().toUpperCase()===name.toUpperCase());
-   if(id){const prev=map.get(id);if(prev)prev.phone=v.phone||prev.phone;}
-   else {const fallback='public-'+name.toLowerCase().replace(/[^a-z0-9]+/g,'-');map.set(fallback,{id:fallback,name,designation:v.designation||'',phone:v.phone||''});}
-  });
-  return [...map.values()].sort((a,b)=>a.name.localeCompare(b.name));
+ async function refreshStaff(){
+  const generation=openSequence, context=s.context;
+  if(!authorized())throw Error('SMS access required.');
+  const db=isAdmin()?initStudentSupabase():initStaffSupabase();
+  if(!db)throw Error('Staff directory unavailable.');
+  try{
+   const {data:directory,error}=await db.rpc('central_staff_directory_v1');
+   if(error||!Array.isArray(directory))throw Error(error?.message||'Staff directory unavailable.');
+   const {data:contacts,error:contactError}=await db.from('staff').select('id,phone,active').eq('active',true);
+   if(contactError||!Array.isArray(contacts))throw Error(contactError?.message||'Staff contacts unavailable.');
+   if(generation!==openSequence||context!==s.context||!authorized())throw Error('SMS session changed.');
+   const byId=new Map(contacts.map(r=>[String(r.id),r.phone]));
+   s.staff=directory.filter(r=>byId.has(String(r.staff_id))).map(r=>({id:String(r.staff_id),name:String(r.name||''),designation:r.designation||'',phone:byId.get(String(r.staff_id))||''})).sort((a,b)=>a.name.localeCompare(b.name));
+   const valid=new Set(s.staff.map(r=>r.id));s.selected=new Set([...s.selected].filter(id=>valid.has(id)));
+  }catch(e){if(generation===openSequence){s.staff=[];s.selected.clear();}throw e;}
  }
  function phone(input){let x=String(input??'').trim().replace(/[\s()\-]/g,'');if(x.startsWith('+977'))x=x.slice(4);else if(x.startsWith('977')&&x.length===13)x=x.slice(3);return /^9[678]\d{8}$/.test(x)?x:null;}
  function addUniq(arr,values){const set=new Set(arr);for(const v of values){const n=phone(v);if(n)set.add(n);}return [...set];}
  function notify(msg){$('inMessage').textContent=msg||'';}
- function renderStaff(){s.staff=currentStaff();$('inStaffList').innerHTML=s.staff.map(x=>{const n=phone(x.phone),selected=s.selected.has(x.id);return `<label class="in-staff-entry ${n?'':'missing'}"><input type="checkbox" data-staff-id="${esc(x.id)}" ${selected?'checked':''} ${n?'':'disabled'}> ${esc(x.name)}<small>${esc(x.designation)} • ${n?esc(n):'Mobile number missing'}</small></label>`}).join('');$('inSelectAllStaff').checked=s.staff.filter(v=>phone(v.phone)).every(v=>s.selected.has(v.id))&&s.staff.some(v=>phone(v.phone));}
+ function renderStaff(){$('inStaffList').innerHTML=s.staff.map(x=>{const n=phone(x.phone),selected=s.selected.has(x.id);return `<label class="in-staff-entry ${n?'':'missing'}"><input type="checkbox" data-staff-id="${esc(x.id)}" ${selected?'checked':''} ${n?'':'disabled'}> ${esc(x.name)}<small>${esc(x.designation)} • ${n?esc(n):'Mobile number missing'}</small></label>`}).join('');$('inSelectAllStaff').checked=s.staff.filter(v=>phone(v.phone)).every(v=>s.selected.has(v.id))&&s.staff.some(v=>phone(v.phone));}
  function chips(id,arr,kind){$(id).innerHTML=arr.length?arr.map((n,i)=>`<span class="in-chip">${esc(n)} <button type="button" data-chip="${kind}" data-index="${i}" aria-label="Remove ${esc(n)}">×</button></span>`).join(''):'<p class="in-muted">No valid numbers added yet.</p>';}
  function recipients(){const rows=[];if(s.tab==='staff'){for(const st of s.staff)if(s.selected.has(st.id)&&phone(st.phone))rows.push({phone:phone(st.phone),name:st.name,source:'Staff'});}else{const entries=s.tab==='normal'?s.normal:s.parents;entries.forEach(n=>rows.push({phone:n,name:'',source:s.tab==='normal'?'Normal':'Parents'}));if($('inIncludeStaff').checked){for(const st of s.staff){const n=phone(st.phone);if(n)rows.push({phone:n,name:st.name,source:'Staff'});}}}const seen=new Map();for(const r of rows)if(!seen.has(r.phone))seen.set(r.phone,r);return [...seen.values()];}
  function units(t){if(!t)return 0;const basic=/^[\x00-\x7F]*$/.test(t);const single=basic?160:70,multi=basic?153:67;return t.length<=single?1:Math.ceil(t.length/multi);}
@@ -12523,7 +12578,9 @@ const IN=(()=>{
   try{
    await checkPermission(); // One check on initial open, not two for Principal.
    if(token!==openSequence || !authorized())return;
-   s.selected=new Set();s.normal=[];s.parents=[];s.sheet=null;
+   s.selected=new Set();s.normal=[];s.parents=[];s.sheet=null;s.staff=[];
+   await refreshStaff();
+   if(token!==openSequence || !authorized())return;
    $('inNormalInput').value='';$('inExcelFile').value='';$('inExcelConfig').hidden=true;
    $('inIncludeStaff').checked=false;$('inNoticeText').value='';
    document.querySelectorAll('[data-admin-only]').forEach(el=>el.hidden=!isAdmin());
@@ -12593,6 +12650,14 @@ const IN=(()=>{
   function showLive(msg){const el=$('inLiveResult');el.hidden=false;el.textContent=msg;el.scrollIntoView({block:'nearest',behavior:'smooth'});}
   $('inBalance').addEventListener('click',loadBalance);
   $('inLiveSend').addEventListener('click',async()=>{
+   const sendButton=$('inLiveSend');if(sendButton.disabled)return;
+   const generation=openSequence;
+   if(s.tab==='staff'||$('inIncludeStaff').checked){
+    sendButton.disabled=true;
+    try{await refreshStaff();if(generation!==openSequence||!authorized())return;renderStaff();stats();}
+    catch(e){if(generation===openSequence){renderStaff();stats();notify('Staff directory unavailable: '+e.message);}return;}
+    finally{sendButton.disabled=false;}
+   }
    if(!preview())return;
    const r=recipients(),message=$('inNoticeText').value.trim();
    if(r.length>30){notify('For safety, send at most 30 unique numbers per batch.');return;}

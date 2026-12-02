@@ -22,47 +22,36 @@ function dbClient(){return context==='admin'?(typeof studentSupabase!=='undefine
 function notify(text,error=false){if($('rdMessage')){$('rdMessage').textContent=error?text:'';$('rdMessage').style.color=error?'#b91c1c':'#166534';}}
 function label(status){return ({scheduled:'Scheduled',submitted:'Awaiting Verification',verified:'Verified',rejected:'Rejected — Resubmit Required',skipped:'Not Done — Closed'})[status]||status;}
 function actionButton(text,action,data,cls=''){return `<button type="button" class="rd-btn ${cls}" data-rd-action="${escapeHTML(action)}" data-rd-data="${escapeHTML(JSON.stringify(data))}">${escapeHTML(text)}</button>`;}
-// Unified school staff directory. Each person is offered once, using their
-// current staff-login ID where known; never select a photo row ID as a login ID.
-// Preserve IDs of already-selected members so an existing rotation is stable.
-function staffRoster(){
- const normalizeName=value=>String(value||'').normalize('NFKC').trim().replace(/\s+/g,' ').toLocaleUpperCase('en');
+// New selections use the central active directory, never the legacy fallback.
+// Existing participants/delegates remain removable, without changing rotation history.
+let directoryReady=false;
+function staffRoster(kind='member'){
+ const existing=kind==='delegate'?state.delegates:state.members.filter(r=>r.active);
  const byId=new Map();
- const add=(id,record,priority)=>{
-   id=String(id||'').trim().toLowerCase();
-   const name=String(record?.name||'').trim().replace(/\s+/g,' ');
-   if(!id||!name)return;
-   const next={id,name,designation:String(record?.designation||'Staff'),priority};
-   const previous=byId.get(id);
-   if(!previous||priority>previous.priority)byId.set(id,next);
- };
- // 1: New server-side staff entries; 2: administrative staff records;
- // 3: recognized staff-login usernames; 4: active/archived duty IDs.
- currentStaff.forEach(r=>add(r.staff_key||r.staffKey,r,1));
- if(typeof adminManagedStaff!=='undefined')Object.entries(adminManagedStaff||{}).forEach(([key,r])=>add(r.staffKey||key,r,2));
- if(typeof STAFF_LOGIN_DIRECTORY!=='undefined')Object.entries(STAFF_LOGIN_DIRECTORY).forEach(([id,r])=>add(id,r,3));
- state.members.forEach(r=>add(r.staff_id,{name:r.staff_name,designation:'Staff'},4));
- // Some older staff rows have a different database staff_key for the same login.
- // Prefer selected duty IDs, then recognized login usernames, then staff-table IDs.
- const uniqueNames=new Map();
- for(const entry of byId.values()){
-   const key=normalizeName(entry.name);
-   const prior=uniqueNames.get(key);
-   if(!prior||entry.priority>prior.priority||(entry.priority===prior.priority&&entry.id<prior.id))uniqueNames.set(key,entry);
+ if(directoryReady){
+  for(const r of currentStaff){
+   const internal=String(r.internal_id||'').trim().toLowerCase();
+   const key=String(r.staff_key||'').trim().toLowerCase();
+   if(!internal||!r.name)continue;
+   // Preserve an existing legacy identifier rather than creating a second assignment.
+   const prior=existing.find(x=>x.staff_id===internal||x.staff_id===key);
+   const id=prior?.staff_id||internal;
+   byId.set(id,{id,name:r.name,available:true});
+  }
  }
- return [...uniqueNames.values()].sort((a,b)=>a.name.localeCompare(b.name));
+ for(const r of existing){
+  if(!byId.has(r.staff_id))byId.set(r.staff_id,{id:r.staff_id,name:r.staff_name||r.staff_id,available:false});
+ }
+ return [...byId.values()].sort((a,b)=>a.name.localeCompare(b.name));
 }
 async function getCurrentStaff(client){
- currentStaff=[];
+ currentStaff=[];directoryReady=false;
  try{
-   const {data,error}=await client.from('staff').select('staff_key,name,designation').order('name',{ascending:true}).limit(1000);
-   if(error)throw error;
-   if(Array.isArray(data))currentStaff=data;
- }catch(error){
-   // Never claim the list is complete if row-level security hides staff records.
-   const msg=$('rdMessage');
-   if(msg){msg.textContent='Staff directory could not fully load. Check staff table permissions before assigning new staff.';msg.style.color='#b91c1c';}
- }
+  const {data,error}=await client.rpc('central_staff_directory_v1');
+  if(error)throw error;
+  if(!Array.isArray(data))throw Error('Invalid staff directory response.');
+  currentStaff=data;directoryReady=true;
+ }catch(error){console.warn('Road Duty staff directory unavailable:',error?.message||String(error));}
 }
 function mount(){
  if($('roadDutyPopup'))return $('roadDutyPopup');
@@ -74,7 +63,7 @@ function mount(){
  return node;
 }
 async function read(table,client){const {data,error}=await client.from(table).select('*');if(error)throw error;return data||[];}
-async function rpc(operation,data){const client=dbClient();if(!client)throw Error('Secure login is unavailable.');const {error}=await client.rpc('rd_action',{p_action:operation,p_data:data||{}});if(error)throw error;}
+async function rpc(operation,data){const client=dbClient();if(!client)throw Error('Secure login is unavailable.');const {error}=operation==='manual_done'||operation==='manual_not_done' ? await client.rpc('rd_manual_mark_v1',{p_duty_id:data.id,p_done:operation==='manual_done',p_reason:data.reason||null}) : await client.rpc('rd_action',{p_action:operation,p_data:data||{}});if(error)throw error;}
 function render(){
  if(!allowed()){window.closeRoadDuty();return;}
  const ownId=context==='staff'?validStaffId():null;
@@ -100,19 +89,20 @@ function render(){
   const verified=records.filter(d=>d.status==='verified').length;
   const latest=records.filter(d=>Number(d.round_no)===round).sort((a,b)=>Number(b.id)-Number(a.id))[0];
   const status=openDuty?.staff_id===m.staff_id?label(openDuty.status):latest?label(latest.status):'Upcoming';
+  const statusColor=latest?.status==='verified'?'#166534':latest?.status==='skipped'?'#b91c1c':'';
   const cls=openDuty?.staff_id===m.staff_id?'rd-active-line':'';
   const nameClass=openDuty?.staff_id===m.staff_id?' class="rd-current-teacher-name"':'';
-  return `<div class="rd-line ${cls}"><span><strong${nameClass}>${i+1}. ${escapeHTML(m.staff_name)}</strong>${ownId===m.staff_id?' <small>(You)</small>':''}</span><span>${escapeHTML(status)}${manager()?` · ${verified} Verified`:``}</span></div>`;
+  return `<div class="rd-line ${cls}"><span><strong${nameClass}>${i+1}. ${escapeHTML(m.staff_name)}</strong>${ownId===m.staff_id?' <small>(You)</small>':''}</span><span style="${statusColor?`color:${statusColor};font-weight:700`:``}">${escapeHTML(status)}${manager()?` · ${verified} Verified`:``}</span></div>`;
  }).join(''):'No participating teachers selected yet.';
  if(!manager())return;
  $('rdManage').hidden=false;$('rdAdminOnly').hidden=!isAdminView();
  $('rdStartBlock').hidden=!!rotation.started;
  const selected=new Set(participants.map(m=>m.staff_id));
- $('rdCandidates').innerHTML=staffRoster().map(s=>`<label class="rd-line"><span>${escapeHTML(s.name)} <small>(${escapeHTML(s.id)})</small></span><input type="checkbox" data-rd-member="${escapeHTML(s.id)}" ${selected.has(s.id)?'checked':''}></label>`).join('')||'No teacher records available.';
+ $('rdCandidates').innerHTML=(!directoryReady?'<p class="rd-muted">Staff directory unavailable. New selections are disabled; refresh to retry.</p>':'')+ (staffRoster().map(s=>`<label class="rd-line"><span>${escapeHTML(s.name)} <small>(${escapeHTML(s.id)})</small>${!s.available?' <small>(Existing selection)</small>':''}</span><input type="checkbox" data-rd-member="${escapeHTML(s.id)}" ${selected.has(s.id)?'checked':''}></label>`).join('')||'No teacher records available.');
  $('rdOrder').innerHTML=participants.map((m,i)=>`<label class="rd-line"><span>${escapeHTML(m.staff_name)}</span><input class="rd-sequence-number" type="number" min="1" max="${participants.length}" step="1" value="${i+1}" aria-label="Sequence number for ${escapeHTML(m.staff_name)}" data-rd-position="${escapeHTML(m.staff_id)}"></label>`).join('')||'Select teachers to set their order.';
- $('rdActiveManage').innerHTML=openDuty&&['scheduled','rejected'].includes(openDuty.status)?`<div class="rd-line"><span>${escapeHTML(openDuty.staff_name)} · ${escapeHTML(label(openDuty.status))}</span>${actionButton('Mark Not Done / Skip','skip',{id:openDuty.id},'rd-red')}</div>`:'No duty awaiting resolution.';
+ $('rdActiveManage').innerHTML=openDuty?`<div class="rd-line"><span>${escapeHTML(openDuty.staff_name)} · ${escapeHTML(label(openDuty.status))}</span><span>${actionButton('Mark Done','manual_done',{id:openDuty.id},'rd-green')} ${actionButton('Mark Not Done','manual_not_done',{id:openDuty.id},'rd-red')}</span></div>`:'No duty awaiting resolution.';
  $('rdReviews').innerHTML=state.duties.filter(x=>x.status==='submitted').sort((a,b)=>Number(b.id)-Number(a.id)).map(x=>`<div class="rd-line"><span>${escapeHTML(x.staff_name)} · Awaiting Verification</span><span>${actionButton('Verify','review',{id:x.id,status:'verified'},'rd-green')}${actionButton('Reject','review',{id:x.id,status:'rejected'},'rd-red')}</span></div>`).join('')||'No pending submissions.';
- if(isAdminView())$('rdDelegates').innerHTML=staffRoster().map(s=>`<label class="rd-line"><span>${escapeHTML(s.name)}</span><input type="checkbox" data-rd-delegate="${escapeHTML(s.id)}" ${state.delegates.some(d=>d.staff_id===s.id)?'checked':''}></label>`).join('');
+ if(isAdminView())$('rdDelegates').innerHTML=staffRoster('delegate').map(s=>`<label class="rd-line"><span>${escapeHTML(s.name)}</span><input type="checkbox" data-rd-delegate="${escapeHTML(s.id)}" ${state.delegates.some(d=>d.staff_id===s.id)?'checked':''}></label>`).join('');
 }
 async function load(generate=false){
  if(!allowed())return;
@@ -135,7 +125,8 @@ async function perform(operation,data){
     const reason=prompt('Reason for rejection:');if(reason===null)return;
     data={...data,reason};
   }
-  if(operation==='skip'){
+  if(operation==='manual_done'&&!confirm('Mark this duty Done and move to the next teacher?'))return;
+  if(operation==='skip'||operation==='manual_not_done'){
     const reason=prompt('Reason for Not Done / Skip:');if(reason===null)return;
     if(reason.trim().length<3)throw Error('Please enter a reason (at least 3 characters).');
     data={...data,reason:reason.trim()};
@@ -150,7 +141,7 @@ window.openRoadDuty=async function(requested='staff'){
  if(next==='staff'&&!validStaffId()){alert('Staff login is required.');return;}
  context=next;
  const modal=mount();if(!modal){alert('Road Duty interface is unavailable.');return;}
- modal.hidden=false;modal.classList.add('rd-open');document.body.style.overflow='hidden';
+ modal.hidden=false;modal.classList.add('rd-open');modal.classList.toggle('rd-admin-view',next==='admin');document.body.style.overflow='hidden';
  await load(false);
  if(state.members.some(x=>x.active))await load(true);
 };
@@ -189,9 +180,14 @@ document.addEventListener('change',event=>{
  const e=event.target;if(!$('roadDutyPopup')?.contains(e))return;
  if(e.matches('[data-rd-member]')&&manager()){
   const staff=staffRoster().find(s=>s.id===e.dataset.rdMember);
-  if(staff)perform('member',{staff_id:staff.id,staff_name:staff.name,active:e.checked});
+  if(staff&&(!e.checked||staff.available))perform('member',{staff_id:staff.id,staff_name:staff.name,active:e.checked});
+  else {e.checked=false;notify('Select an active staff member from the central directory.',true);}
  }else if(e.matches('[data-rd-position]')&&manager())perform('position',{staff_id:e.dataset.rdPosition,position:Number(e.value)});
- else if(e.matches('[data-rd-delegate]')&&isAdminView())perform('delegate',{staff_id:e.dataset.rdDelegate,enabled:e.checked});
+ else if(e.matches('[data-rd-delegate]')&&isAdminView()){
+  const staff=staffRoster('delegate').find(s=>s.id===e.dataset.rdDelegate);
+  if(staff&&(!e.checked||staff.available))perform('delegate',{staff_id:e.dataset.rdDelegate,enabled:e.checked});
+  else {e.checked=false;notify('Select an active staff member from the central directory.',true);}
+ }
 });
 document.addEventListener('DOMContentLoaded',()=>{const button=$('staffDashboardRoadDutyAction');if(button)button.hidden=true;});
 (function(){

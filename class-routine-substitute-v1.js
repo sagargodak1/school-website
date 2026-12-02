@@ -31,29 +31,17 @@
   // Merge login identities with live Staff Management records; do not mutate the login directory.
   // The routine's dropdown must not depend solely on the hardcoded login accounts.
   let routineStaffCache={};
-  function staffDirectory(){
-    const merged={};
-    try{if(typeof STAFF_LOGIN_DIRECTORY!=='undefined'&&STAFF_LOGIN_DIRECTORY)Object.assign(merged,STAFF_LOGIN_DIRECTORY);}catch(_){}
-    try{if(typeof adminManagedStaff!=='undefined'&&adminManagedStaff){
-      Object.entries(adminManagedStaff).forEach(([key,s])=>{
-        const id=normal(s?.staffKey||key);if(id&&s?.name)merged[id]={...(merged[id]||{}),name:s.name,designation:s.designation||'Staff'};
-      });
-    }}catch(_){}
-    Object.assign(merged,routineStaffCache);
-    return merged;
-  }
+  // Existing identity aliases: retain legacy IDs in saved records.
+  const staffAliases=Object.freeze({ceo:'suresh',md:'sanjeev',principal:'joseph',viceprincipal:'ranjana',payroll:'sagar'});
+  function personId(v){const id=lower(v);return Object.hasOwn(staffAliases,id)?staffAliases[id]:id;}
+  function staffDirectory(){return routineStaffCache;}
   async function refreshRoutineStaff(){
-    const client=db();if(!client)return;
-    try{
-      const {data,error}=await withTimeout(client.from('staff').select('staff_key,name,designation'),7000,'Staff directory');
-      if(error)throw error;
-      const fresh={};
-      (data||[]).forEach(s=>{
-        const id=normal(s?.staff_key);if(id&&normal(s?.name))fresh[id]={name:s.name,designation:s.designation||'Staff'};
-      });
-      // Update only after a successful fetch. Retain last good list on a temporary network error.
-      routineStaffCache=fresh;
-    }catch(e){console.warn('Class Routine: Staff directory refresh unavailable; using existing staff list.',e);}
+    const client=db();if(!client)throw new Error('Staff directory connection unavailable');
+    const {data,error}=await withTimeout(client.rpc('central_staff_directory_v1'),7000,'Staff directory');
+    if(error)throw error;
+    const fresh=Object.create(null);
+    for(const row of data||[]){const id=lower(row.internal_id);if(id&&normal(row.name))fresh[id]={name:row.name,designation:row.designation||'Staff',category:row.category};}
+    routineStaffCache=fresh;
   }
   function actorStaff(){try{return typeof loggedInStaff!=='undefined'?loggedInStaff:null;}catch(_){return null;}}
   function isStaffLoggedIn(){try{return !!actorStaff()&&typeof staffAuthSession!=='undefined'&&!!staffAuthSession;}catch(_){return false;}}
@@ -308,7 +296,7 @@
     byId('crtPage').innerHTML='<div class="crt-card">Loading your classes…</div>';
     const data=await loadTodayPublic();
     // Data comes from routine_get_today; no changes are written to the database.
-    const entries=(data?.routine_entries||[]).filter(r=>lower(r.teacher_staff_id)===staffId)
+    const entries=(data?.routine_entries||[]).filter(r=>personId(r.teacher_staff_id)===personId(staffId))
       .sort((a,b)=>Number(a.period_no)-Number(b.period_no)||classOrder(a.class_name)-classOrder(b.class_name));
     const cards=entries.map(r=>`<div class="crt-mini"><strong>Period ${Number(r.period_no)}</strong><div style="font-size:15px;font-weight:900;color:#174e75;margin:6px 0">${esc(r.class_name)}</div><div>${esc(r.subject_name||'—')}</div></div>`).join('');
     byId('crtPage').innerHTML=`<section class="crt-card"><div class="crt-section-head"><div><h3>📚 My Classes</h3><div class="crt-note">${esc(user?.name||staffId)} • ${esc(data?.today_bs||'')} • ${esc(data?.day_key||'')} • Published permanent daily routine</div></div><span class="crt-badge published">${entries.length} PERIOD${entries.length===1?'':'S'}</span></div>${entries.length?`<div class="crt-grid">${cards}</div>`:'<div class="crt-empty">No classes are assigned to your staff account in the published permanent routine. If you expect classes here, ask Admin to check your Teacher assignment and publish the routine.</div>'}</section>`;
@@ -350,7 +338,7 @@
       // Management staff may also teach, so CEO/MD/Principal/Vice Principal and
       // other staff remain selectable. Only clearly non-teaching support roles
       // are excluded from Class Routine teacher assignment.
-      return !(d.includes('driver')||d.includes('support staff'));
+      return s.category==='Teacher'||(!s.category&&!(d.includes('driver')||d.includes('support staff')||d.includes('transport staff')));
     }).map(([id,s])=>({id,name:s.name||id,designation:s.designation||'Staff'})).sort((a,b)=>a.name.localeCompare(b.name));
   }
   function teachersInTodayRoutine(data){
@@ -358,17 +346,17 @@
     return [...m].map(([id,name])=>({id,name})).sort((a,b)=>a.name.localeCompare(b.name));
   }
   function busyNormal(period,data){
-    const s=new Set();(data?.routine_entries||[]).forEach(r=>{if(Number(r.period_no)===Number(period)&&r.teacher_staff_id)s.add(lower(r.teacher_staff_id));});return s;
+    const s=new Set();(data?.routine_entries||[]).forEach(r=>{if(Number(r.period_no)===Number(period)&&r.teacher_staff_id)s.add(personId(r.teacher_staff_id));});return s;
   }
   function busySub(period,data,exceptClass){
-    const s=new Set();(data?.substitutions||[]).forEach(r=>{if(Number(r.period_no)===Number(period)&&r.routine_entry_id!==exceptClass&&r.substitute_teacher_staff_id)s.add(lower(r.substitute_teacher_staff_id));});return s;
+    const s=new Set();(data?.substitutions||[]).forEach(r=>{if(Number(r.period_no)===Number(period)&&r.routine_entry_id!==exceptClass&&r.substitute_teacher_staff_id)s.add(personId(r.substitute_teacher_staff_id));});return s;
   }
   function substituteOptions(row,data,current=''){
-    const absent=new Set((data.absences||[]).map(a=>lower(a.staff_id)));
-    const busyN=busyNormal(row.period_no,data),busyS=busySub(row.period_no,data,row.id),cur=lower(current);
-    return eligibleDirectory().filter(s=>{
-      const id=lower(s.id);if(id===cur)return true;if(absent.has(id))return false;if(busyN.has(id))return false;if(busyS.has(id))return false;return true;
-    }).map(s=>`<option value="${esc(s.id)}" ${lower(s.id)===cur?'selected':''}>${esc(s.name)} — ${esc(s.designation)}</option>`).join('');
+    const absent=new Set((data.absences||[]).map(a=>personId(a.staff_id)));
+    const busyN=busyNormal(row.period_no,data),busyS=busySub(row.period_no,data,row.id),cur=personId(current);
+    return eligibleDirectory().map(s=>personId(s.id)===cur?{...s,id:current}:s).filter(s=>{
+      const id=personId(s.id);if(id===cur)return true;if(absent.has(id))return false;if(busyN.has(id))return false;if(busyS.has(id))return false;return true;
+    }).map(s=>`<option value="${esc(s.id)}" ${personId(s.id)===cur?'selected':''}>${esc(s.name)} — ${esc(s.designation)}</option>`).join('');
   }
 
   function managementControls(data){
@@ -403,7 +391,7 @@
   window.crtStartTodayDraft=async function(){try{await rpc('routine_open_today_draft');toast('Today’s substitute draft is ready.','ok');await renderSubstituteManagement();}catch(e){toast(errText(e),'err');}};
   window.crtToggleAbsent=async function(id,name,checked){try{await rpc('routine_set_absent',{p_staff_id:id,p_staff_name:name,p_absent:!!checked});toast(checked?`${name} marked absent.`:`${name} removed from absent list.`,'ok');await renderSubstituteManagement();}catch(e){toast(errText(e),'err');await renderSubstituteManagement();}};
   window.crtAssignSubstitute=async function(select,entryId,cls,period,subject,absId,absName){
-    const sid=select.value||'';const s=staffDirectory()[sid]||{};
+    const sid=select.value||'';const s=staffDirectory()[personId(sid)]||{};
     try{await rpc('routine_save_substitution',{p_routine_entry_id:Number(entryId),p_class_name:cls,p_period_no:Number(period),p_subject_name:subject||null,p_absent_teacher_staff_id:absId,p_absent_teacher_name:absName,p_substitute_teacher_staff_id:sid||null,p_substitute_teacher_name:sid?(s.name||sid):null,p_note:null});toast(sid?`Substitute assigned: ${s.name||sid}.`:'Substitute assignment cleared.','ok');await renderSubstituteManagement();}catch(e){toast(errText(e),'err');await renderSubstituteManagement();}
   };
   window.crtPublishToday=async function(){
@@ -424,7 +412,11 @@
 
   function directoryOptions(selected='',extraName=''){
     const cur=lower(selected);let rows=eligibleDirectory();
-    if(cur&&!rows.some(s=>lower(s.id)===cur))rows=[{id:selected,name:extraName||selected,designation:'Staff'},...rows];
+    // A saved alias stays selected with its original value; no silent ID rewrite.
+    if(cur){const canonical=personId(cur);const match=rows.find(s=>personId(s.id)===canonical);
+      if(match)rows=rows.map(s=>s===match?{...s,id:selected}:s);
+      else rows=[{id:selected,name:extraName||selected,designation:'Existing assignment'},...rows];}
+
     return `<option value="">— Teacher —</option>${rows.map(s=>`<option value="${esc(s.id)}" ${lower(s.id)===cur?'selected':''}>${esc(s.name)} — ${esc(s.designation)}</option>`).join('')}`;
   }
   function normalizePermanentEntries(entries=[]){
@@ -445,7 +437,7 @@
       cell.querySelectorAll('.crt-assignment-row').forEach(row=>{
         const subject=normal(row.querySelector('.crt-subject-input')?.value);
         const teacherId=normal(row.querySelector('.crt-teacher-select')?.value);
-        const teacher=staffDirectory()[teacherId];
+        const teacher=staffDirectory()[personId(teacherId)];
         if(subject||teacherId)entries.push({id:row.dataset.entryId?Number(row.dataset.entryId):null,day_key:'Sunday',class_name:cls,period_no:period,subject_name:subject||null,teacher_staff_id:teacherId||null,teacher_name:teacherId?(teacher?.name||teacherId):null});
       });
     });
@@ -463,7 +455,7 @@
   }
   function detectClassConflicts(entries){
     const seen=new Map(),conf=[];
-    entries.forEach(e=>{if(!e.teacher_staff_id)return;const k=`${e.period_no}|${lower(e.teacher_staff_id)}`;if(seen.has(k))conf.push(`Period ${e.period_no}: ${e.teacher_name||e.teacher_staff_id} — ${seen.get(k)} & ${e.class_name}`);else seen.set(k,e.class_name);});
+    entries.forEach(e=>{if(!e.teacher_staff_id)return;const k=`${e.period_no}|${personId(e.teacher_staff_id)}`;if(seen.has(k))conf.push(`Period ${e.period_no}: ${e.teacher_name||e.teacher_staff_id} — ${seen.get(k)} & ${e.class_name}`);else seen.set(k,e.class_name);});
     return conf;
   }
   function permanentHeader(current,draft){

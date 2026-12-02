@@ -62,6 +62,7 @@ examSaveRoutine=async function(publishAfter=false){
  const pid=examCurrentPeriod.id,now=new Date().toISOString(),updates=[],inserts=[],removeIds=[];
  try{
   const db=examDb();
+  let activeNames=null;
   for(let ri=0;ri<EXAM_CLASSES.length;ri++)for(const d of examDays){
    const cls=EXAM_CLASSES[ri];
    const cell=document.querySelectorAll('#examRoutineHost .exam-table tbody tr')[ri]?.cells[examDays.indexOf(d)+1];
@@ -78,6 +79,11 @@ examSaveRoutine=async function(publishAfter=false){
        removeIds.push(id);
       }
       continue;
+    }
+    const previous=id?(examEntries||[]).find(x=>Number(x.id)===id):null;
+    if(teacher&&(!previous||examNormalize(previous.teacher_name).toLowerCase()!==teacher.toLowerCase())){
+      if(!activeNames)activeNames=new Set((await centralMarksExamActiveStaff(db)).map(x=>examNormalize(x.name).toLowerCase()));
+      if(!activeNames.has(teacher.toLowerCase()))throw new Error(`${cls} / ${d.day_label}: Select an active teacher from the Staff list.`);
     }
     const dedupe=(title+'|'+teacher).toLowerCase();if(seen.has(dedupe))throw new Error(`${cls} / ${d.day_label}: Duplicate subject/teacher assignment.`);seen.add(dedupe);
     const values={period_id:pid,day_id:d.id,class_name:cls,activity_title:title||null,teacher_name:teacher||null,teacher_staff_id:null,question_required:!!title&&!examIsNoQuestionTitle(title),updated_at:now};

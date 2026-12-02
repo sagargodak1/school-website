@@ -2100,10 +2100,11 @@
             Existing website design and student portfolio photos remain unchanged.
         </div>
 
-        <button id="rdAdminEntry" type="button" class="rd-btn rd-admin-launch" onclick="openRoadDuty('admin')">🚦 ROAD DUTY CONTROL</button>
         <div class="website-admin-tabs">
             <button type="button" onclick="showWebsiteAdminTab('staff')">👨‍🏫 Staff</button>
             <button type="button" onclick="showWebsiteAdminTab('staffAccounts')">🔑 Staff Accounts</button>
+            <button id="centralStaffAdminEntry" type="button" onclick="openCentralStaffAdmin()">👥 Central Staff Management</button>
+            <button id="rdAdminEntry" type="button" onclick="openRoadDuty('admin')">🚦 Road Duty Control</button>
             <button type="button" onclick="showWebsiteAdminTab('leaveApplications')">📋 Leave Applications</button>
             <button type="button" onclick="showWebsiteAdminTab('staffAnnouncements')">🔔 Staff Announcements</button>
                 <button type="button" onclick="showWebsiteAdminTab('staffIdeas')">💡 Staff Ideas</button>
@@ -4268,7 +4269,7 @@
 
 <script src="smart-attendance-final-v2.js?v=20260926-final-face-qr-v2"></script>
 
-<script src="class-routine-substitute-v1.js?v=20261122-safe-multi-v1"></script>
+<script src="class-routine-substitute-v1.js?v=20261202-local-directory"></script>
 
 <link rel="stylesheet" href="result-grade-designer.css?v=20261029-designer-printfix">
 
@@ -4313,10 +4314,12 @@
     </div>
   </div>
 </template>
-<link rel="stylesheet" href="road-duty.css?v=8-active-green">
-<script src="road-duty.js?v=10-staff-directory" defer></script>
+<link rel="stylesheet" href="road-duty.css?v=20261202-admin-layout">
+<script src="road-duty.js?v=20261202-admin-layout" defer></script>
 
 <!-- Load AFTER all older exam/question scripts; optional safe multi-subject overlay. -->
 <script src="exam-multi-subject.js?v=20261122-third-fix-v2"></script>
+<link rel="stylesheet" href="central-staff-admin-v1.css?v=1">
+<script src="central-staff-admin-v1.js?v=1" defer></script>
 </body>
 </html>
