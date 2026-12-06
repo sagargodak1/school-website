@@ -27,3 +27,6 @@
  .bq-dashboard-rank{margin-top:9px;padding:8px;max-height:260px;overflow:auto;}.bq-dashboard-rank h3{font-size:15px;margin:0 0 6px;}.bq-table td,.bq-table th{padding:6px 3px;font-size:11px;}
  .bq-person{min-height:44px;padding:6px 3px;}.bq-participants{margin:5px 0;}
 }
+
+/* V5 leaderboard visible inside game as well as staff dashboard. */
+.bq-game-rank{margin-top:12px;max-height:300px;overflow:auto}.bq-rank-error{color:#9a461e;overflow-wrap:anywhere}.bq-dashboard-rank .bq-button{font-size:12px;min-height:40px;padding:6px 10px}.bq-game-rank .bq-table{width:100%}.bq-game-rank[hidden]{display:none!important}
