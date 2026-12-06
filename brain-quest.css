@@ -10,3 +10,20 @@
 #staffDashboardPopup #bqStaffButton:focus-visible{outline:3px solid #e6c36a!important;outline-offset:3px;}
 #bqAccessNotice[hidden]{display:none!important}.bq-access-notice{padding:12px;background:#fff4db;color:#704700;border:1px solid #d4aa62;border-radius:10px;overflow-wrap:anywhere;}
 @media(max-width:600px){#staffDashboardPopup #bqStaffButton:not([hidden]){grid-column:1/-1;min-height:76px!important;padding:12px!important;touch-action:manipulation;}}
+/* V4: compact phone layout; preserve usable touch targets and scrolling. */
+@media(max-width:600px){
+ #staffDashboardPopup #bqStaffButton:not([hidden]){grid-column:auto!important;min-height:60px!important;padding:8px!important;gap:7px!important;align-self:start!important;}
+ #bqStaffButton .staff-dashboard-action-icon{width:32px!important;height:32px!important;font-size:19px!important;}
+ #bqStaffButton .staff-dashboard-action-copy strong{font-size:13px!important;}
+ #bqStaffButton .staff-dashboard-action-copy small{font-size:10px!important;line-height:1.2!important;}
+ .bq-dialog .bq-top{padding:calc(9px + env(safe-area-inset-top,0px)) 10px 9px;gap:6px;}
+ .bq-dialog .bq-top h2{font-size:20px;margin:3px 0;}.bq-top p{font-size:11px;}.bq-top small{font-size:9px;}
+ .bq-inner{padding:10px;}.bq-inner h3{font-size:17px;margin:8px 0;}.bq-inner p{margin:5px 0;font-size:13px;}
+ .bq-dialog .bq-stat{padding:7px 3px;}.bq-stat small{font-size:10px;margin-top:2px;}.bq-inner progress{height:7px;margin:6px 0;}
+ .bq-dialog .bq-options:not(.bq-symbols):not(.bq-sliding){grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;}
+ .bq-dialog .bq-options .bq-button{min-height:44px;padding:6px;font-size:14px;}.bq-options{margin:7px 0;}
+ .bq-dialog .bq-button{min-height:44px;padding:7px 10px;}.bq-inner #bqBody>.bq-button{margin:6px 0;}
+ .bq-timer{padding:10px;margin:8px 0;font-size:30px;}.bq-memory{padding:9px;}.bq-sliding{max-width:230px;}
+ .bq-dashboard-rank{margin-top:9px;padding:8px;max-height:260px;overflow:auto;}.bq-dashboard-rank h3{font-size:15px;margin:0 0 6px;}.bq-table td,.bq-table th{padding:6px 3px;font-size:11px;}
+ .bq-person{min-height:44px;padding:6px 3px;}.bq-participants{margin:5px 0;}
+}
