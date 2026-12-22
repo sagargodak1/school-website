@@ -206,6 +206,7 @@
         
         <a href="javascript:void(0)" onclick="openPopup('suggestionFeedbackPopup')">Suggestion &amp; Feedback</a>
         <a href="javascript:void(0)" onclick="openPopup('admissionPopup')">Admission</a>
+        <a id="saParentSportsLink" href="javascript:void(0)" onclick="openPopup('saParentSportsPopup')">अभिभावक खेलकुद फाराम</a>
         <a href="#contact">Contact</a>
 
     </nav>
@@ -1849,6 +1850,33 @@
     </div>
 </div>
 
+
+<!-- Independent public parent registration | Sports Week 2083 -->
+<div id="saParentSportsPopup" class="popup" lang="ne">
+  <div class="popup-box sa-parent-box" role="dialog" aria-modal="true" aria-labelledby="saParentSportsTitle">
+    <button type="button" class="close-btn" aria-label="बन्द गर्नुहोस्" onclick="closePopup('saParentSportsPopup')">&times;</button>
+    <div class="sa-parent-heading">
+      <small>सेन्ट अगस्टिन एकेडेमिक फाउन्डेशन</small>
+      <h2 id="saParentSportsTitle">अभिभावक खेलकुद सहभागिता फाराम</h2>
+      <p>खेलकुद सप्ताह – २०८३</p>
+    </div>
+    <form id="saParentSportsForm" method="post" autocomplete="off">
+      <div class="sa-parent-fields">
+        <label class="sa-parent-field">अभिभावकको नाम<input name="parent_name" maxlength="100" placeholder="आफ्नो नाम लेख्नुहोस्" required></label>
+        <label class="sa-parent-field">विद्यार्थीको नाम<input name="student_name" maxlength="100" placeholder="विद्यार्थीको नाम लेख्नुहोस्" required></label>
+        <label class="sa-parent-field">सम्पर्क नम्बर<input name="phone" type="tel" inputmode="tel" maxlength="24" placeholder="98XXXXXXXX" required></label>
+      </div>
+      <fieldset class="sa-parent-events">
+        <legend>सहभागी हुन चाहनुभएको खेल</legend>
+        <label class="sa-parent-event"><input type="checkbox" name="volleyball"><span>🏐 भलिबल</span></label>
+        <label class="sa-parent-event"><input type="checkbox" name="musical_chair"><span>🪑 म्युजिकल चेयर</span></label>
+      </fieldset>
+      <button id="saParentSportsSubmit" class="sa-parent-submit" type="submit" disabled>नाम दर्ता गर्नुहोस्</button>
+      <p class="sa-parent-privacy">नाम र सम्पर्क नम्बर विद्यालयले खेलकुद व्यवस्थापनका लागि मात्र प्रयोग गर्नेछ।</p>
+      <div id="saParentSportsStatus" class="sa-parent-status" role="status" aria-live="polite"></div>
+    </form>
+  </div>
+</div>
 
 <div id="admissionPopup" class="popup">
   <div class="popup-box admission-form-box">
@@ -4341,6 +4369,8 @@
 <script src="games.js?v=2" defer></script>
 <!-- Admin dashboard visual layer only; existing modules and scripts are unchanged. -->
 <link rel="stylesheet" href="admin-dashboard-premium.css?v=20261221-1">
-<script defer src="sports.js?v=2083-live-9-certificate"></script>
+<link rel="stylesheet" href="parents-sports.css?v=2083-1">
+<script defer src="parents-sports.js?v=2083-1"></script>
+<script defer src="sports.js?v=2083-live-11-parents"></script>
 </body>
 </html>

@@ -169,7 +169,7 @@ async function deleteEvent(id){
  await navigate('events');toast('Event deleted')
 }
 
-const pages={dashboard:'Overview',events:'Events',players:'Player registration',monitor:'Review entries',draw:'Lucky draw',results:'Results',schedule:'Schedule',points:'House points',certificates:'Certificates',staff:'In-charges',forms:'Player forms',rosters:'My House Registration',control:'Registration control'}
+const pages={dashboard:'Overview',events:'Events',players:'Player registration',monitor:'Review entries',draw:'Lucky draw',results:'Results',schedule:'Schedule',points:'House points',certificates:'Certificates',staff:'In-charges',forms:'Player forms',rosters:'My House Registration',control:'Registration control',parents:'Parents Form'}
 const sel=(id,label,arr,v,ph='')=>field(label,`<select id="${id}" name="${id}" required>${options(arr.map(x=>Array.isArray(x)?x:[x,x]),v,ph)}</select>`)
 const table=(cols,rows)=>rows.length?`<div class="table-wrap"><table><thead><tr>${cols.map(c=>'<th>'+c+'</th>').join('')}</tr></thead><tbody>${rows.map(row=>'<tr>'+row.map(c=>'<td>'+c+'</td>').join('')+'</tr>').join('')}</tbody></table></div>`:showEmpty('No entries yet.')
 const primary=(label,a,data={})=>button(label,a,data,'primary'), small=(label,a,data={})=>button(label,a,data,'sm')
@@ -220,7 +220,7 @@ const slots=['junior_a','junior_b','middle_a','middle_b','senior_a','senior_b',.
 const slotLabel=s=>houses.includes(s)?s+' House':groups[Math.floor(slots.indexOf(s)/2)]+' · '+s.slice(-1).toUpperCase()
 const myHouses=()=>houses.filter(h=>admin()||access.slots.includes(h))
 const permits=c=>admin()||access.slots.some(s=>slots.slice(2*group(c),2*group(c)+2).includes(s))
-const allowed=()=>Object.keys(pages).filter(k=>admin()||['schedule','points'].includes(k)||['players','rosters'].includes(k)&&myHouses().length||k==='results'&&CLASSES.some(permits))
+const allowed=()=>Object.keys(pages).filter(k=>k==='parents'?access.owner===true:admin()||['schedule','points'].includes(k)||['players','rosters'].includes(k)&&myHouses().length||k==='results'&&CLASSES.some(permits))
 const scoreboard=()=>({rows:board.standings}), certificates=()=>certs, fixtures=['semi1','semi2','final','third']
 function eventRow(x){
  const m=fixtures.map(k=>x.matches.find(a=>a.fixture===k))
@@ -399,11 +399,23 @@ async function results(){
  const arr=optionsData.options.map((o,i)=>[String(i),o.label+(o.house&&!team?' · '+o.house:'')+(!team?' · '+o.key[1]:'')])
  return head+section('Podium',info(e.type==='class'?'Class list · No registration or House points.':'Registered competitors · 15 / 10 / 5 points.')+'<div class="form-grid three">'+['First','Second','Third'].map((n,i)=>sel('place'+i,n,arr,String(optionsData.options.findIndex(o=>JSON.stringify(o.key)===JSON.stringify(optionsData.saved[i]))),'Choose')).join('')+'</div>'+bar(primary('Save result','result'))+(arr.length<3?info('Three eligible competitors are required.'):''))
 }
+// Parent participation is completely separate from student events and results.
+async function parentsPage(){
+ if(access.owner!==true)return showEmpty('Only School Admin can view parent contact information.');
+ const response=await callSchool('parent_list',{});
+ if(!response||!Array.isArray(response.rows))throw Error('Parent registration unavailable.');
+ const list=(key)=>{const rows=response.rows.filter(r=>r[key]===true);return table(['SN','Parent Name','Student Name','Phone Number'],rows.map((r,i)=>[i+1,esc(r.parent_name),esc(r.student_name),esc(r.phone)]))};
+ const volleyball=response.rows.filter(r=>r.volleyball===true).length,musical=response.rows.filter(r=>r.musical_chair===true).length;
+ return title('Parents Form','Sports Week 2083 · Parent participation')+
+ section('Registration',bar(status(response.enabled?'OPEN':'CLOSED',response.enabled?'green':'red'),button(response.enabled?'Close registration':'Open registration','parent-gate',{s:response.enabled?'off':'on'},'primary')), 'Unique registrations: '+response.rows.length)+
+ section('🏐 Volleyball ('+volleyball+')',list('volleyball'))+
+ section('🪑 Musical Chair ('+musical+')',list('musical_chair'));
+}
 async function load(){
  access=await callSchool('access',season);role=admin()?'admin':'staff'
  if(!allowed().includes(page))page=allowed()[0]
  $('#who').textContent=(access.owner?'School Admin':admin()?'Main Sports In-charge':access.slots.map(slotLabel).join(' · ')||'Staff')
- $('#nav').innerHTML=allowed().map(k=>`<button class="nav-btn ${page===k?'active':''}" data-action="nav" data-page="${k}"><span>${['▦','◈','＋','◎','⚄','✓','◷','★','▤','♙','✎','☷','◷'][Object.keys(pages).indexOf(k)]}</span><span>${k==='rosters'&&admin()?'Event player lists':pages[k]}</span></button>`).join('')
+ $('#nav').innerHTML=allowed().map(k=>`<button class="nav-btn ${page===k?'active':''}" data-action="nav" data-page="${k}"><span>${['▦','◈','＋','◎','⚄','✓','◷','★','▤','♙','✎','☷','◷','♧'][Object.keys(pages).indexOf(k)]}</span><span>${k==='rosters'&&admin()?'Event player lists':pages[k]}</span></button>`).join('')
  if(['schedule','dashboard','players','rosters','events','draw','results','control'].includes(page))state.events=(await callSchool('schedule',season)).map(eventRow)
  if(['points','dashboard'].includes(page))board=await callSchool('leaderboard',season)
  if(page==='staff')staffData=await callSchool('staff',season)
@@ -427,7 +439,7 @@ async function load(){
  const showGate=['control','players'].includes(page)&&!!active
  gate=null; ++gateSeq
  if(showGate)await syncGate()
- const body=await ({control,dashboard,points,schedule,events,staff,monitor,forms,rosters,players,results,draw,certificates:certPage})[page]()
+ const body=await ({control,dashboard,points,schedule,events,staff,monitor,forms,rosters,players,results,draw,parents:parentsPage,certificates:certPage})[page]()
  $('#content').innerHTML=(showGate?banner():'')+extra+body;tick()
  if(page==='events')adjust();if(page==='forms')formList()
 }
@@ -449,6 +461,11 @@ async function handle(b){
  const {action:a,page:k,id,h,c,s,i}=b.dataset,e=lookup()
  if(['nav','refresh','edit','new','review'].includes(a)&&dirty&&!confirm('Discard unsaved changes?'))return
  switch(a){
+ case 'parent-gate':{
+  if(!access.owner||page!=='parents')return;
+  if(!confirm(s==='on'?'Open parent registration?':'Close parent registration? Existing names remain saved.'))return;
+  await callSchool('parent_gate',{p_enabled:s==='on'});await load();toast('Parent registration updated');return
+ }
  case 'refresh':return navigate(page,active,house,cls)
  case 'nav':return navigate(k)
  case 'new':return navigate('events')
