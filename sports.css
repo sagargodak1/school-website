@@ -9,3 +9,17 @@
 #content[aria-busy=true]{opacity:.64;pointer-events:none}#who{font-size:12px} #busy{padding:20px}
 @media(max-width:720px){.school-name{display:none}#who{max-width:120px;font-size:11px}}
 @media(max-width:400px){#who{max-width:78px}}
+
+.gateSummary{display:grid;grid-template-columns:repeat(auto-fit,minmax(100px,1fr));gap:10px;margin-bottom:18px}
+.gateSummary>div{background:white;padding:12px;border:1px solid var(--line);border-radius:12px;font-weight:650}
+.gateSummary strong{display:block;font-size:24px}
+.gOpen,#formTotals{color:#066753}.gClosed,.gUnknown{color:#973522}.gScheduled{color:#215b91}
+#bulkTable small{display:block;font-variant-numeric:tabular-nums;white-space:nowrap}
+#bulkTable input,#immediate{width:18px;height:18px;accent-color:var(--teal);vertical-align:middle}
+#bulkTable td{overflow-wrap:anywhere;min-width:82px}
+#bulkTable td:first-child{min-width:42px}
+#bulkTable td:nth-child(4){min-width:185px}
+#bulkTable .table-wrap{max-height:62vh;overflow:auto}
+#bulkTable th{position:sticky;top:0;background:var(--navy);color:white}
+#progressZone{font-weight:700;color:var(--navy)}
+[data-action="batch"]:disabled{opacity:.55;cursor:default}

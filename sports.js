@@ -124,6 +124,139 @@ async function pollGate(){
 }
 setInterval(pollGate,15000)
 document.addEventListener('visibilitychange',pollGate)
+// Uses the same per-event permissions and optimistic revision as individual control.
+let windows=new Map(),chosen=new Set(),bulkEvents=[],counts=null,notes=new Map()
+const clockOf=w=>w.now+(performance.now()-w.at)
+function gateState(w){
+ if(!w)return 'Unknown'
+ const n=clockOf(w)
+ return !w.enabled||n>=w.end?'Closed':n<w.start?'Scheduled':'Open'
+}
+async function pool(list,fn){
+ let next=0
+ await Promise.all(Array.from({length:Math.min(4,list.length)},async()=>{
+  while(next<list.length)await fn(list[next++])
+ }))
+}
+async function readWindow(e){
+ const w=await callSchool('event_window',{p_event_id:+e.id})
+ if(String(w.event_id)!==e.id||w.revision==null||!Number.isFinite(w.now)||typeof w.enabled!=='boolean'||(w.enabled&&!(w.start<w.end)))throw Error('Check registration status')
+ windows.set(e.id,{...w,at:performance.now()})
+}
+const rangeOf=e=>grade(e.from)+'–'+grade(e.to)
+const choices=arr=>[...new Set(arr)].sort().map(v=>[v,v])
+async function bulk(){
+ if(!admin())return ''
+ bulkEvents=state.events.filter(e=>e.type!=='class')
+ windows.clear();chosen.clear();notes.clear();counts=null
+ if(!bulkEvents.length)return showEmpty('No registration events available.')
+ $('#content').innerHTML=info('Checking registration times…')
+ await Promise.all([pool(bulkEvents,async e=>{try{await readWindow(e)}catch{}}),
+ callSchool('review',season).then(rows=>{
+ const map=new Map()
+ for(const s of rows)for(const id of new Set(s.entries.map(x=>String(x.event_id))))map.set(id,(map.get(id)||0)+1)
+ counts=map
+ }).catch(()=>{})])
+ const w=windows.values().next().value
+ const now=w?clockOf(w):Date.now(),a=parts(now),b=parts(now+3600000)
+ const dates=(id,l,v)=>sel(id+'Day',l+' date · BS',calendar,v[0])+field(l+' time · NPT','<input type="time" required id="'+id+'Time" value="'+v[1].slice(0,5)+'">')
+ const filter=(id,l,arr)=>sel(id,l,[['','All'],...choices(arr)],'')
+ return title('Registration control','Select events below. Refresh to check changes by other managers.',button('Individual control','nav',{page:'control'}))+
+ '<div id="gateSummary" class="gateSummary"></div>'+
+ section('Registration period',bar(dates('bulkStart','Opening',a),dates('bulkEnd','Closing',b))+
+ bar('<label><input type="checkbox" id="immediate" checked> Start now</label>',primary('Open selected','batch',{s:'open'}),button('Extend time','batch',{s:'extend'}),button('Close selected','batch',{s:'close'},'danger'))+
+ '<div id="progressZone" role="status"></div>','Open replaces the selected schedules. Extend keeps the opening time of open or scheduled events.')+
+ section('Events', '<div id="bulkFilters">'+bar(field('Search','<input type="search" id="bName" placeholder="Event name">'),filter('bGrade','Classes',bulkEvents.map(rangeOf)),filter('bKind','Discipline',bulkEvents.map(e=>e.kind)),filter('bCat','Category',bulkEvents.map(e=>e.category)),filter('bStatus','Status',['Open','Closed','Scheduled','Unknown']))+'</div>'+
+ bar(button('Select all shown','choose'),button('Clear','clear-batch'),'<strong id="selectedCount"></strong>',button('Registered players','nav',{page:'forms'}))+
+ '<div id="bulkTable"></div>','Select a player count to see names. Changing filters clears selection.')
+}
+function shownEvents(){
+ const is=(id,v)=>!$(id).value||$(id).value===v
+ return bulkEvents.filter(e=>e.name.toLowerCase().includes($('#bName').value.trim().toLowerCase())&&is('#bGrade',rangeOf(e))&&is('#bKind',e.kind)&&is('#bCat',e.category)&&is('#bStatus',gateState(windows.get(e.id))))
+}
+function selectionInfo(){
+ $('#selectedCount').textContent=chosen.size+' selected · '+shownEvents().length+' shown'
+ document.querySelectorAll('[data-action="batch"]').forEach(b=>b.disabled=!chosen.size)
+}
+function updateClock(){
+ if(!$('#gateSummary'))return
+ const totals={Open:0,Scheduled:0,Closed:0,Unknown:0}
+ for(const e of bulkEvents){
+  const w=windows.get(e.id),st=gateState(w);totals[st]++
+  const node=document.getElementById('when-'+e.id)
+  if(!node)continue
+  let timer=''
+  if(st==='Scheduled'||st==='Open'){
+   const future=st==='Scheduled',left=Math.max(0,Math.ceil(((future?w.start:w.end)-clockOf(w))/1000))
+   timer='<small>'+(future?'Opens in ':'Closes in ')+Math.floor(left/86400)+'d '+[Math.floor(left/3600)%24,Math.floor(left/60)%60,left%60].map(pad).join(':')+'</small>'
+  }
+  node.innerHTML='<b class="g'+st+'">'+st+'</b>'+timer
+ }
+ $('#gateSummary').innerHTML=Object.entries({Total:bulkEvents.length,...totals}).map(([k,n])=>'<div class="g'+k+'">'+k+'<strong>'+n+'</strong></div>').join('')
+}
+setInterval(()=>{
+ if(page!=='bulk'||document.hidden||busy||!$('#bulkTable'))return
+ if($('#bStatus').value){
+  const ids=shownEvents().map(e=>e.id)
+  if(JSON.stringify(ids)!==JSON.stringify(Array.from(document.querySelectorAll('.gatePick'),n=>n.value))){
+   for(const id of chosen)if(!ids.includes(id))chosen.delete(id)
+   drawBulk();return
+  }
+ }
+ updateClock()
+},1000)
+function drawBulk(){
+ const rows=shownEvents()
+ $('#bulkTable').innerHTML=table(['Pick','Event','Status','Opens / closes · NPT','Players','Last action'],rows.map(e=>{
+ const w=windows.get(e.id)
+ return ['<input type="checkbox" class="gatePick" aria-label="'+esc(label(e))+'" value="'+esc(e.id)+'" '+(!w?'disabled':chosen.has(e.id)?'checked':'')+'>',
+ esc(e.name)+'<small>Class '+rangeOf(e)+' · '+esc(e.category)+' · '+esc(e.kind)+'</small>',
+ '<div id="when-'+esc(e.id)+'"></div>',w?stamp(w.start)+'<br>'+stamp(w.end):'Refresh to retry',
+ small(counts?String(counts.get(e.id)||0):'View','see-players',{id:e.id}),esc(notes.get(e.id)||(!w?'Unavailable':'—'))]
+ }))
+ selectionInfo();updateClock()
+}
+function toggleStart(){
+ const now=$('#immediate').checked
+ $('#bulkStartDay').disabled=$('#bulkStartTime').disabled=now
+ $('[data-action="batch"][data-s="open"]').textContent=now?'Open selected':'Schedule selected'
+}
+async function applyBatch(mode){
+ if(page!=='bulk'||!admin()||!chosen.size)return
+ const list=bulkEvents.filter(e=>chosen.has(e.id))
+ const close=mode==='close',extend=mode==='extend',instant=$('#immediate').checked
+ const end=close?null:readTime('bulkEnd')
+ const start=close||extend||instant?null:readTime('bulkStart')
+ if(!close&&list.some(e=>{
+  const w=windows.get(e.id)
+  return end<=clockOf(w)||(extend?(gateState(w)==='Closed'||end<=w.end):start!==null&&start>=end)
+ }))throw Error(extend?'Select open or scheduled events and choose a later closing time. Use Open for closed events.':'Closing must be in the future and after opening.')
+ if($('#bStatus').value&&list.some(e=>gateState(windows.get(e.id))!==$('#bStatus').value)){chosen.clear();drawBulk();throw Error('Status changed. Select the events again.')}
+ const msg=close?'Close now':extend?'Extend until '+stamp(end):(instant?'Open now':'Open '+stamp(start))+' until '+stamp(end)
+ if(!confirm(msg+' · '+list.length+' events?\n'+list.map(label).join('\n')))return
+ let done=0,ok=0
+ const progress=$('#progressZone')
+ notes.clear()
+ await pool(list,async e=>{
+ const w=windows.get(e.id)
+ const params={p_event_id:+e.id,p_revision:w.revision,p_mode:close?'off':'schedule'}
+ if(!close){params.p_start=extend?w.start:start??Math.floor(clockOf(w));params.p_end=end}
+ let error=''
+ try{await callSchool('event_window_save',params)}catch(err){error=err.message||'Save failed'}
+ try{
+  await readWindow(e)
+  const r=windows.get(e.id)
+  if(close?!r.enabled:r.enabled&&r.start===params.p_start&&r.end===end){
+   notes.set(e.id,'Verified');chosen.delete(e.id);ok++
+  }else notes.set(e.id,error||'Changed · review')
+ }catch{windows.delete(e.id);chosen.delete(e.id);notes.set(e.id,'Unverified · refresh')}
+ progress.textContent='Checked '+(++done)+' / '+list.length
+ })
+ $('#bStatus').value=''
+ drawBulk()
+ progress.textContent=ok+' verified · '+(list.length-ok)+' need review. See Last action below.'
+}
+
 function control(){
   const list=state.events.filter(e=>e.type!=='class'),e=lookup()
   if(!e||!gate)return showEmpty('No registration events available.')
@@ -169,7 +302,7 @@ async function deleteEvent(id){
  await navigate('events');toast('Event deleted')
 }
 
-const pages={dashboard:'Overview',events:'Events',players:'Player registration',monitor:'Review entries',draw:'Lucky draw',results:'Results',schedule:'Schedule',points:'House points',certificates:'Certificates',staff:'In-charges',forms:'Player forms',rosters:'My House Registration',control:'Registration control',parents:'Parents Form'}
+const pages={dashboard:'Overview',events:'Events',players:'Player registration',monitor:'Review entries',draw:'Lucky draw',results:'Results',schedule:'Schedule',points:'House points',certificates:'Certificates',staff:'In-charges',forms:'Registered players',rosters:'My House Registration',bulk:'Registration control',parents:'Parents Form',control:'Individual control'}
 const sel=(id,label,arr,v,ph='')=>field(label,`<select id="${id}" name="${id}" required>${options(arr.map(x=>Array.isArray(x)?x:[x,x]),v,ph)}</select>`)
 const table=(cols,rows)=>rows.length?`<div class="table-wrap"><table><thead><tr>${cols.map(c=>'<th>'+c+'</th>').join('')}</tr></thead><tbody>${rows.map(row=>'<tr>'+row.map(c=>'<td>'+c+'</td>').join('')+'</tr>').join('')}</tbody></table></div>`:showEmpty('No entries yet.')
 const primary=(label,a,data={})=>button(label,a,data,'primary'), small=(label,a,data={})=>button(label,a,data,'sm')
@@ -182,7 +315,7 @@ const rounds=['Semi-final 1','Semi-final 2','Final','Third place']
 function schedule(){
  return section('Event schedule',table(['Date & time','Event','Classes','Fixtures / winners'],[...state.events].sort((a,b)=>a.day.localeCompare(b.day)||a.time.localeCompare(b.time)).map(e=>[when(e),'<strong>'+esc(e.name)+'</strong><small>'+types[e.type]+' · '+e.category+'</small>',e.from+' – '+e.to,e.draw.length?pairs(e).map((p,i)=>rounds[i]+' · '+(p.join(' vs ')||'Pending')+(e.wins[i]?' → '+e.wins[i]:'')).join('<br>'):e.mode==='Knockout'?'Awaiting draw':'Direct event'])), 'Sports Week 2083 · Poush')
 }
-function dashboard(){return `<div class="hero"><div class="hero-content"><div class="eyebrow">२० पुस २०८३ · SPORTS ZONE</div><h1>Sports Week</h1><p>${state.events.length} events · 4 houses</p><div class="hero-actions">${button('+ Create event','new',{},'gold')}${button('Registration control','nav',{page:'control'},'ghost')+button('Review entries','nav',{page:'monitor'},'ghost')}</div></div><div class="hero-visual"><span>🏆</span></div></div>`+houseCards()+schedule()}
+function dashboard(){return `<div class="hero"><div class="hero-content"><div class="eyebrow">२० पुस २०८३ · SPORTS ZONE</div><h1>Sports Week</h1><p>${state.events.length} events · 4 houses</p><div class="hero-actions">${button('+ Create event','new',{},'gold')}${button('Registration control','nav',{page:'bulk'},'ghost')+button('Review entries','nav',{page:'monitor'},'ghost')}</div></div><div class="hero-visual"><span>🏆</span></div></div>`+houseCards()+schedule()}
 function events(){
  const e=state.events.find(x=>x.id===editing)||{from:'Class 4',to:'Class 5',type:'class',time:'10:00',day:'2083-09-20'}
  let input=(id,l,attr)=>field(l,`<input required name="${id}" value="${esc(e[id]??'')}" ${attr}>`)
@@ -259,8 +392,12 @@ function players(){
 let formRows=[],visibleRows=[]
 function formList(){
  const term=$('#formSearch').value.trim().toLowerCase(),gradeFilter=$('#formGrade').value
- visibleRows=formRows.filter(s=>(!gradeFilter||String(s.grade)===gradeFilter)&&[s.student_name,s.student_key,...s.entries.map(x=>x.title+' '+x.house)].join(' ').toLowerCase().includes(term))
- $('#formTable').innerHTML=table(['Student','Class','Events','Action'],visibleRows.map((s,i)=>[esc(s.student_name||'Missing student')+'<small>'+esc(s.student_key)+'</small>',esc(cname(s.grade)),s.entries.map(x=>esc(x.title)+' · '+esc(x.house)).join('<br>'),s.missing_student||!s.student_name?'Review student':small('Print form','one-form',{i})]))
+ const eventId=$('#formEvent').value,h=$('#formHouse').value
+ const matches=x=>(!eventId||String(x.event_id)===eventId)&&(!h||x.house===h)
+ const warning=s=>s.over_limit||s.duplicate_event||s.multiple_houses||s.missing_student
+ visibleRows=formRows.filter(s=>(!eventId&&!h||s.entries.some(matches))&&(!$('#formFlag').value||warning(s))).filter(s=>(!gradeFilter||String(s.grade)===gradeFilter)&&[s.student_name,s.student_key,...s.entries.map(x=>x.title+' '+x.house)].join(' ').toLowerCase().includes(term))
+ $('#formTotals').textContent=visibleRows.length+' of '+formRows.length+' students · '+visibleRows.reduce((n,s)=>n+s.entries.filter(matches).length,0)+' matching entries · '+visibleRows.filter(warning).length+' to review'
+ $('#formTable').innerHTML=table(['Student','Class','Registered events','Review','Action'],visibleRows.map((s,i)=>[esc(s.student_name||'Missing student')+'<small>'+esc(s.student_key)+'</small>',esc(cname(s.grade)),s.entries.map(x=>{const e=state.events.find(e=>e.id===String(x.event_id));const line=esc(x.title)+' · '+esc(e?.category)+' · '+esc(x.house);return matches(x)?'<strong>'+line+'</strong>':line}).join('<br>'),[s.over_limit&&'Over limit',s.duplicate_event&&'Duplicate',s.multiple_houses&&'Multiple houses',s.missing_student&&'Missing student'].filter(Boolean).join('<br>')||'OK',s.missing_student||!s.student_name?'Review student':small('Print form','one-form',{i})]))
  const b=$('[data-action="all-forms"]')
  b.disabled=!visibleRows.length
  b.textContent='Print visible ('+visibleRows.length+')'
@@ -268,7 +405,7 @@ function formList(){
 async function forms(){
  formRows=(await callSchool('review',season)).sort((a,b)=>a.grade-b.grade||String(a.student_name).localeCompare(String(b.student_name)))
  return title('Player forms','One consent form per student, including every saved House event.')+
- section('Registered students',bar(field('Find player, ID, event or House','<input id="formSearch" type="search" placeholder="Search registrations">'),sel('formGrade','Class',[['','All classes'],...CLASSES.slice(4).map(c=>[String(grade(c)),c])],''),primary('Print visible','all-forms'))+
+ section('Registered students',bar(field('Find player, ID, event or House','<input id="formSearch" type="search" placeholder="Search registrations">'),sel('formGrade','Class',[['','All classes'],...CLASSES.slice(4).map(c=>[String(grade(c)),c])],''),sel('formEvent','Event',[['','All events'],...state.events.filter(e=>e.type!=='class').map(e=>[e.id,label(e)])],''),sel('formHouse','House',[['','All houses'],...houses.map(h=>[h,h])],''),sel('formFlag','Review',[['','All players'],['issues','Warnings only']],''),primary('Print visible','all-forms'))+'<strong id="formTotals"></strong>'+info('Filters select students. Each printed consent form includes all their events.')+
  info('Check registration warnings before signing. Preview opens in a new tab. Choose A4 portrait and turn off browser headers and footers.')+'<div id="formTable"></div>')
 }
 const formKey=s=>JSON.stringify([s.source_table,s.student_key])
@@ -415,8 +552,8 @@ async function load(){
  access=await callSchool('access',season);role=admin()?'admin':'staff'
  if(!allowed().includes(page))page=allowed()[0]
  $('#who').textContent=(access.owner?'School Admin':admin()?'Main Sports In-charge':access.slots.map(slotLabel).join(' · ')||'Staff')
- $('#nav').innerHTML=allowed().map(k=>`<button class="nav-btn ${page===k?'active':''}" data-action="nav" data-page="${k}"><span>${['▦','◈','＋','◎','⚄','✓','◷','★','▤','♙','✎','☷','◷','♧'][Object.keys(pages).indexOf(k)]}</span><span>${k==='rosters'&&admin()?'Event player lists':pages[k]}</span></button>`).join('')
- if(['schedule','dashboard','players','rosters','events','draw','results','control'].includes(page))state.events=(await callSchool('schedule',season)).map(eventRow)
+ $('#nav').innerHTML=allowed().map(k=>`<button class="nav-btn ${page===k?'active':''}" data-action="nav" data-page="${k}"><span>${['▦','◈','＋','◎','⚄','✓','◷','★','▤','♙','✎','☷','◷','♧','◷'][Object.keys(pages).indexOf(k)]}</span><span>${k==='rosters'&&admin()?'Event player lists':pages[k]}</span></button>`).join('')
+ if(['schedule','dashboard','players','rosters','events','draw','results','control','bulk','forms'].includes(page))state.events=(await callSchool('schedule',season)).map(eventRow)
  if(['points','dashboard'].includes(page))board=await callSchool('leaderboard',season)
  if(page==='staff')staffData=await callSchool('staff',season)
  let extra=''
@@ -439,8 +576,9 @@ async function load(){
  const showGate=['control','players'].includes(page)&&!!active
  gate=null; ++gateSeq
  if(showGate)await syncGate()
- const body=await ({control,dashboard,points,schedule,events,staff,monitor,forms,rosters,players,results,draw,parents:parentsPage,certificates:certPage})[page]()
+ const body=await ({bulk,control,dashboard,points,schedule,events,staff,monitor,forms,rosters,players,results,draw,parents:parentsPage,certificates:certPage})[page]()
  $('#content').innerHTML=(showGate?banner():'')+extra+body;tick()
+ if(page==='bulk'){if($('#bulkTable')){toggleStart();drawBulk()}}
  if(page==='events')adjust();if(page==='forms')formList()
 }
 window.zoneCanLeave=()=>!busy&&(!dirty||confirm('Discard unsaved changes?'))
@@ -461,6 +599,10 @@ async function handle(b){
  const {action:a,page:k,id,h,c,s,i}=b.dataset,e=lookup()
  if(['nav','refresh','edit','new','review'].includes(a)&&dirty&&!confirm('Discard unsaved changes?'))return
  switch(a){
+ case 'choose':chosen=new Set(shownEvents().filter(e=>windows.has(e.id)).map(e=>e.id));return drawBulk()
+ case 'clear-batch':chosen.clear();return drawBulk()
+ case 'batch':return applyBatch(s)
+ case 'see-players':await navigate('forms');$('#formEvent').value=id;return formList()
  case 'parent-gate':{
   if(!access.owner||page!=='parents')return;
   if(!confirm(s==='on'?'Open parent registration?':'Close parent registration? Existing names remain saved.'))return;
@@ -528,11 +670,13 @@ document.addEventListener('click',ev=>{
  work(()=>handle(b))
 })
 document.addEventListener('submit',ev=>{ev.preventDefault();if(ev.target.id==='create')work(()=>create(ev.target))})
-document.addEventListener('input',ev=>{if(ev.target.id==='formSearch')formList();if(ev.target.closest('#create')||(page==='control'&&ev.target.id!=='event'))dirty=true})
+document.addEventListener('input',ev=>{if(ev.target.closest('#bulkFilters')){chosen.clear();drawBulk();return}if(ev.target.id==='formSearch')formList();if(ev.target.closest('#create')||(page==='control'&&ev.target.id!=='event'))dirty=true})
 document.addEventListener('change',ev=>{
  let t=ev.target,v=t.value
  if(page==='control'&&t.id!=='event')dirty=true
- if(t.id==='formGrade')return formList()
+ if(t.id==='immediate')return toggleStart()
+ if(t.matches('.gatePick')){if(t.checked)chosen.add(v);else chosen.delete(v);return selectionInfo()}
+ if(['formGrade','formEvent','formHouse','formFlag'].includes(t.id))return formList()
  if(t.id==='type')return adjust()
  if(t.matches('.cert-check')){if(t.checked)certSelected.add(v);else certSelected.delete(v);return renderCerts()}
  if(t.matches('.player')){
@@ -563,7 +707,7 @@ window.startZone=(call,close,logo)=>{
 
 
 }
-const markup="<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"UTF-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>St. Augustine Sports Zone</title>\n<link rel=\"stylesheet\" href=\"sports.css?v=2083-4\">\n</head>\n<body>\n<div id=\"app\">\n  <aside class=\"sidebar\">\n    <div class=\"brand\"><div class=\"brand-mark\">SA</div><div><strong>SPORTS ZONE</strong><small>ST. AUGUSTINE</small></div></div>\n    <div class=\"nav-label\">WORKSPACE</div><nav id=\"nav\"></nav>\n    <div class=\"side-bottom\"><div class=\"local-indicator\"><span></span> Sports Week \u00b7 2083</div><small>St. Augustine Academic Foundation</small></div>\n  </aside>\n  <main class=\"main\">\n    <header class=\"topbar\"><div><button class=\"mobile-menu\" id=\"menuButton\" type=\"button\" aria-label=\"Open menu\">\u2630</button><span class=\"school-name\">St. Augustine Academic Foundation</span></div>\n    <div class=\"role-picker\"><strong id=\"who\"></strong><button class=\"btn sm\" data-action=\"refresh\">Refresh</button><button class=\"btn sm\" data-action=\"exit\">Close</button></div></header>\n    <div id=\"content\" class=\"content\"></div>\n  </main>\n</div>\n<div id=\"toast\" class=\"toast\" role=\"status\" aria-live=\"polite\"></div>\n<div id=\"certificateModal\" class=\"modal\" hidden>\n <div class=\"modal-panel\"><div class=\"modal-head\"><h2>Certificate preview</h2><button class=\"icon-btn\" id=\"closeCert\" type=\"button\" aria-label=\"Close\">\u00d7</button></div><div id=\"certificatePreview\"></div><div class=\"modal-actions\"><button class=\"btn primary\" id=\"printOneCert\" type=\"button\">Print certificate / PDF</button></div></div>\n</div>\n<script>" + "(" + sportsWorkspace.toString() + ")()" + "</script>\n</body>\n</html>\n"
+const markup="<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"UTF-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>St. Augustine Sports Zone</title>\n<link rel=\"stylesheet\" href=\"sports.css?v=2083-bulk1\">\n</head>\n<body>\n<div id=\"app\">\n  <aside class=\"sidebar\">\n    <div class=\"brand\"><div class=\"brand-mark\">SA</div><div><strong>SPORTS ZONE</strong><small>ST. AUGUSTINE</small></div></div>\n    <div class=\"nav-label\">WORKSPACE</div><nav id=\"nav\"></nav>\n    <div class=\"side-bottom\"><div class=\"local-indicator\"><span></span> Sports Week \u00b7 2083</div><small>St. Augustine Academic Foundation</small></div>\n  </aside>\n  <main class=\"main\">\n    <header class=\"topbar\"><div><button class=\"mobile-menu\" id=\"menuButton\" type=\"button\" aria-label=\"Open menu\">\u2630</button><span class=\"school-name\">St. Augustine Academic Foundation</span></div>\n    <div class=\"role-picker\"><strong id=\"who\"></strong><button class=\"btn sm\" data-action=\"refresh\">Refresh</button><button class=\"btn sm\" data-action=\"exit\">Close</button></div></header>\n    <div id=\"content\" class=\"content\"></div>\n  </main>\n</div>\n<div id=\"toast\" class=\"toast\" role=\"status\" aria-live=\"polite\"></div>\n<div id=\"certificateModal\" class=\"modal\" hidden>\n <div class=\"modal-panel\"><div class=\"modal-head\"><h2>Certificate preview</h2><button class=\"icon-btn\" id=\"closeCert\" type=\"button\" aria-label=\"Close\">\u00d7</button></div><div id=\"certificatePreview\"></div><div class=\"modal-actions\"><button class=\"btn primary\" id=\"printOneCert\" type=\"button\">Print certificate / PDF</button></div></div>\n</div>\n<script>" + "(" + sportsWorkspace.toString() + ")()" + "</script>\n</body>\n</html>\n"
 let modal
 function add(anchor,staff){
  const node=document.getElementById(anchor)
