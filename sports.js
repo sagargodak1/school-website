@@ -537,7 +537,7 @@ async function rosters(){
  reportRows=rows
  if(manager){
   const count=rows.reduce((n,r)=>n+r.saved.length,0)
-  return title('Event player lists','Choose a House event to view all four Houses.')+
+  return title('Event player lists','Tick events to print, or choose one below to view all four Houses.')+rosterOptions(list)+
    section(event.name,bar(picker(list),count?primary('Print event list','print-event'):'')+info(when(event)+' · '+count+' registered players'))+
    rows.map(r=>section(r.h+' House · '+r.saved.length,r.saved.length?rosterTable(r):info('Pending'))).join('')
  }
@@ -548,19 +548,91 @@ async function rosters(){
     saved.length?'Submitted':'Pending',saved.length?small('View Details','roster-detail',{i}):'—'
    ])))+'<div id="rosterDetails"></div>'
 }
-function printEvent(){
- if(!admin()||page!=='rosters'||!reportRows.length||reportRows.some(r=>r.e.id!==active))return
- const e=reportRows[0].e
+const rosterChecks=new Set()
+function rosterOptions(list){
+ const ids=new Set(list.map(e=>e.id))
+ for(const id of rosterChecks)if(!ids.has(id))rosterChecks.delete(id)
+ return section('Print multiple events',
+ '<div class="toolbar">'+button('Select all','roster-all')+button('Clear selection','roster-none')+
+ '<button class="btn primary" data-action="roster-print" '+(rosterChecks.size?'':'disabled')+'>Print selected ('+rosterChecks.size+')</button></div>'+
+ '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,245px),1fr));gap:7px;max-height:310px;overflow:auto;margin:12px 0">'+
+ list.map(e=>`<label style="display:flex;align-items:center;gap:10px;border:1px solid #dbe5ed;border-radius:9px;padding:10px;cursor:pointer"><input type="checkbox" style="width:18px;height:18px;flex:none;accent-color:#08776c" class="roster-check" value="${esc(e.id)}" ${rosterChecks.has(e.id)?'checked':''}><span><strong>${esc(e.name)} · ${esc(e.category)}</strong><br><small>${esc(e.from+' – '+e.to)} · #${esc(e.id)}</small></span></label>`).join('')+'</div>',
+ 'One A4 page per event. Cricket uses two pages, with two Houses on each.')
+}
+function rosterSelection(all){
+ if(!admin()||page!=='rosters')return
+ document.querySelectorAll('.roster-check').forEach(el=>{
+  if(typeof all==='boolean')el.checked=all
+  if(el.checked)rosterChecks.add(el.value);else rosterChecks.delete(el.value)
+ })
+ const b=$('[data-action="roster-print"]')
+ b.disabled=!rosterChecks.size
+ b.textContent='Print selected ('+rosterChecks.size+')'
+}
+function rosterSheets(e,rows){
+ const cricket=/\bcricket\b/i.test(e.name)
+ const groups=cricket?[rows.slice(0,2),rows.slice(2)]:[rows]
+ return groups.map((part,i)=>`<article><div class="inner"><header><b>ST. AUGUSTINE ACADEMIC FOUNDATION</b><p>Sports Week 2083 · Event #${esc(e.id)} · Player list${cricket?' · '+(i+1)+' / 2':''}</p>
+ <h1>${esc(e.name)} · ${esc(e.category)}</h1>${esc(e.from+' – '+e.to+' · '+when(e))}</header>
+ ${part.map(r=>'<section><h2 style="border-left:5px solid '+HOUSES.find(x=>x.id===r.h).color+'">'+esc(r.h)+' House · '+r.saved.length+'</h2>'+(r.saved.length?rosterTable(r):'<p>Pending</p>')+'</section>').join('')}
+ </div></article>`).join('')
+}
+async function printEvent(batch=false){
+ if(!admin()||page!=='rosters')return
+ const list=state.events.filter(e=>e.type!=='class'&&(batch?rosterChecks.has(e.id):e.id===active))
+ if(!list.length)return
  const win=window.open('','_blank')
  if(!win)throw Error('Allow pop-ups for this website and try again.')
- win.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>${esc(e.name)} - Player list</title>
- <style>@page{size:A4 portrait;margin:14mm}body{font:11pt Arial,sans-serif;color:#18314b;max-width:185mm;margin:auto}header{text-align:center;border-bottom:2px solid;padding:12px}h1{font-size:17pt;margin:6px}h2{font-size:13pt;margin:16px 0 5px;break-after:avoid}section{break-inside:avoid}table{border-collapse:collapse;width:100%}td,th{border:1px solid #8091a2;text-align:left;padding:5px;overflow-wrap:anywhere}td:first-child{width:7%}td:nth-child(2){width:46%}tr{break-inside:avoid}button{padding:9px 20px;margin:12px auto;display:block}@media print{button{display:none}}</style></head><body>
- <button>Print / Save PDF</button><header>St. Augustine Academic Foundation · Sports Week 2083<h1>${esc(e.name)} · Player list</h1>${esc(e.from+' – '+e.to+' · '+e.category+' · '+when(e))}</header>
- ${reportRows.map(r=>'<section><h2>'+esc(r.h)+' House · '+r.saved.length+'</h2>'+(r.saved.length?rosterTable(r):'Pending')+'</section>').join('')}</body></html>`)
- win.document.close()
- win.document.querySelector('button').onclick=()=>win.print()
+ try{
+ const doc=win.document
+ doc.write(`<!doctype html><html><head><meta charset="utf-8"><title>Sports Week 2083 - Player lists</title><style>
+ @page{size:A4 portrait;margin:10mm}
+ *{box-sizing:border-box}body{margin:0;background:#eaf0f4;color:#142f49;font:11pt Arial,sans-serif}
+ nav{text-align:center;position:sticky;top:0;padding:12px;background:#14344e;color:white;z-index:1}
+ button{padding:9px 18px;margin-left:12px;cursor:pointer}
+ article{width:189mm;height:275mm;background:white;margin:14px auto;outline:1px solid #cad6df;break-after:page;break-inside:avoid}
+ article:last-child{break-after:auto}
+ .inner{padding:3mm 2mm;overflow-wrap:anywhere}
+ header{text-align:center;border-bottom:2px solid;padding-bottom:3mm}h1{font-size:17pt;margin:5px 0}
+ p{margin:5px 0}h2{font-size:12pt;margin:0 0 4px;padding:4px 7px;background:#edf3f8}
+ section{margin-top:4mm}table{border-collapse:collapse;width:100%;table-layout:fixed}
+ td,th{text-align:left;border:1px solid #94a5b4;padding:4px 6px;line-height:1.25}
+ td:first-child,th:first-child{width:8%}td:nth-child(2),th:nth-child(2){width:56%}
+ @media print{nav{display:none}body{background:white;print-color-adjust:exact}article{margin:0;outline:none}}
+ </style></head><body><nav>Loading player lists…</nav><main></main></body></html>`)
+ doc.close()
+ const nav=doc.querySelector('nav'),sheets=[]
+ for(const e of list){
+  if(win.closed)return
+  nav.textContent='Loading '+(sheets.length+1)+' of '+list.length+' · '+e.name
+  const rows=await Promise.all(myHouses().map(async h=>{
+   const data=await callSchool('players',{p_event_id:+e.id,p_house:h,p_grade:grade(e.from)})
+   if(!Array.isArray(data.saved))throw Error('Incomplete player list. Please retry.')
+   return {e,h,saved:data.saved}
+  }))
+  sheets.push(rosterSheets(e,rows))
+ }
+ if(win.closed)return
+ doc.querySelector('main').innerHTML=sheets.join('')
+ await doc.fonts.ready
+ const pages=doc.querySelectorAll('article')
+ function fit(){
+  for(const sheet of pages){
+   const inner=sheet.firstElementChild
+   inner.style.zoom=1
+   for(let i=0;i<8;i++){
+    const ratio=(sheet.getBoundingClientRect().height-5)/inner.getBoundingClientRect().height
+    if(ratio>=1)break
+    inner.style.zoom=Number(inner.style.zoom)*ratio*.99
+   }
+  }
+ }
+ fit()
+ win.onbeforeprint=fit
+ nav.innerHTML=list.length+' event(s) · '+pages.length+' A4 page(s)<button>Print / Save PDF</button>'
+ nav.querySelector('button').onclick=()=>win.print()
+ }catch(err){if(!win.closed)win.close();throw err}
 }
-
 async function monitor(){
  let rows=await callSchool('review',season)
  return title('Registration review','Open events count toward Total only. The limit is 3 Track and Field entries combined, at most 2 of either. Warnings do not block registration.',bar(button(issuesOnly?'Show all':'Issues only','filter'),primary('Player forms','nav',{page:'forms'})))+section('Players',table(['Name','Field','Track','Open','Total','Review','Edit roster'],rows.filter(x=>!issuesOnly||x.over_limit||x.duplicate_event||x.multiple_houses||x.missing_student).map(x=>[esc(x.student_name||x.student_key)+'<small>'+esc(cname(x.grade))+'</small>',x.field_count,x.track_count,x.entries.filter(a=>a.discipline==='Open').length,x.total,[x.over_limit&&'Over limit',x.multiple_houses&&'Multiple houses',x.duplicate_event&&'Duplicate event',x.missing_student&&'Missing student'].filter(Boolean).map(m=>status(m,'warn')).join(' ')||'OK',x.entries.map(a=>small(a.title+' · '+a.house,'review',{id:a.event_id,h:a.house,c:cname(a.grade)})).join(' ')])))
@@ -655,6 +727,9 @@ async function handle(b){
  case 'delete-event':return deleteEvent(id)
  case 'edit':reset();editing=id;await load();scrollTo(0,0);return
  case 'assign':return assign(s)
+ case 'roster-all':return rosterSelection(true)
+ case 'roster-none':return rosterSelection(false)
+ case 'roster-print':return printEvent(true)
  case 'print-event':return printEvent()
  case 'roster-detail':{
   const r=reportRows[+i]
@@ -715,6 +790,7 @@ document.addEventListener('change',ev=>{
  let t=ev.target,v=t.value
  if(page==='control'&&t.id!=='event')dirty=true
  if(t.id==='immediate')return toggleStart()
+ if(t.matches('.roster-check'))return rosterSelection()
  if(t.matches('.gatePick')){if(t.checked)chosen.add(v);else chosen.delete(v);return selectionInfo()}
  if(['formGrade','formEvent','formHouse','formFlag'].includes(t.id))return formList()
  if(t.id==='type')return adjust()
