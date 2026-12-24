@@ -1,8 +1,7 @@
 (()=>{
 'use strict'
-if(document.getElementById('saSportsAdminEntry'))return
-const logo=new URL('logo.jpeg',document.currentScript.src).href
-function sportsWorkspace(){
+function runSports(){
+(function sportsWorkspace(){
 
 'use strict';
 /* Sports Week 2083 | existing session, scoped RPCs */
@@ -347,7 +346,7 @@ function closeCertificate(){$('#certificateModal').hidden=true;$('#certificatePr
 $('#closeCert').addEventListener('click',closeCertificate);
 $('#printOneCert').addEventListener('click',()=>{if(role==='admin'&&previewCert)printCertificates([previewCert]);});
 $('#menuButton').addEventListener('click',()=>$('.sidebar').classList.toggle('open'));
-let schoolLogo,callSchool,exit,access,role,page='',active='',editing='',house='',cls='',draft=null,busy=false,toastTimer,previewCert,certSelected=new Set(),state={events:[]},board,staffData,certs=[],optionsData,playerData,version,issuesOnly=false,dirty=false
+let readPortrait,schoolLogo,callSchool,exit,access,role,page='',active='',editing='',house='',cls='',draft=null,busy=false,toastTimer,previewCert,certSelected=new Set(),state={events:[]},board,staffData,certs=[],optionsData,playerData,version,issuesOnly=false,dirty=false
 const season={p_season:1}, grade=c=>classIndex(c)-2, cname=n=>CLASSES[n+2],admin=()=>access.manager
 const slots=['junior_a','junior_b','middle_a','middle_b','senior_a','senior_b',...houses]
 const slotLabel=s=>houses.includes(s)?s+' House':groups[Math.floor(slots.indexOf(s)/2)]+' · '+s.slice(-1).toUpperCase()
@@ -417,6 +416,7 @@ async function openForms(selected){
  win.document.body.textContent='Checking saved registrations…'
  const [rows,events]=await Promise.all([callSchool('review',season),callSchool('schedule',season)])
  const roster=new Map(rows.map(r=>[formKey(r),r])),calendar=new Map(events.map(e=>[String(e.id),e]))
+ const people=[]
  const pages=selected.map(prev=>{
  const s=roster.get(formKey(prev))
  if(!s||!s.student_name||s.missing_student||s.grade!==prev.grade||JSON.stringify(s.entries)!==JSON.stringify(prev.entries))throw Error('A registration is missing or changed. Refresh Player forms and review before printing.')
@@ -425,6 +425,7 @@ async function openForms(selected){
  if(!e||x.grade!==s.grade)throw Error('Check class and schedule for '+s.student_name+' before printing.')
  return {...x,e}
  }).sort((a,b)=>(a.e.date_bs+a.e.start_time).localeCompare(b.e.date_bs+b.e.start_time))
+ people.push(s)
  return consentSheet(s,games)
  }).join('')
  if(win.closed)return
@@ -434,8 +435,39 @@ async function openForms(selected){
  const doc=win.document
  doc.querySelector('#printForms').onclick=()=>win.print()
  doc.querySelector('#closeForms').onclick=()=>win.close()
- await Promise.race([Promise.all([...doc.images].map(im=>im.decode().catch(()=>im.remove()))),new Promise(resolve=>setTimeout(resolve,1600))])
- for(const im of [...doc.images])if(!im.naturalWidth)im.remove()
+ const boxes=[...doc.querySelectorAll('.portrait')]
+ const meter=doc.createElement('span')
+ doc.querySelector('nav').append(meter)
+ let loaded=0,done=0
+ meter.textContent='Loading photos…'
+ await pool(people.map((s,i)=>({s,i})),async({s,i})=>{
+  if(win.closed)return
+  const id=String(s.student_key??'').trim()
+  let url,timer,expired=false
+  try{
+   const img=await Promise.race([(async()=>{
+    const blob=await readPortrait(id)
+    if(!blob||expired||win.closed)return
+    url=win.URL.createObjectURL(blob)
+    const image=doc.createElement('img')
+    image.alt='Student photograph'
+    image.src=url
+    await image.decode()
+    return image
+   })(),new Promise(resolve=>{timer=setTimeout(resolve,12000)})])
+   if(img&&img.naturalWidth&&!win.closed){
+    boxes[i].replaceChildren(img);boxes[i].classList.add('loaded');loaded++
+   }
+  }catch{}finally{
+   expired=true;clearTimeout(timer)
+   if(url)URL.revokeObjectURL(url)
+   meter.textContent='Checked '+(++done)+' / '+people.length
+  }
+ })
+ if(win.closed)return
+ meter.textContent=loaded+' photos · '+(people.length-loaded)+' paste boxes'
+ await Promise.race([Promise.all([...doc.querySelectorAll('.seal img')].map(im=>im.decode().catch(()=>im.remove()))),new Promise(resolve=>setTimeout(resolve,1600))])
+ for(const im of [...doc.querySelectorAll(".seal img")])if(!im.naturalWidth)im.remove()
  await doc.fonts.ready
  for(const sheet of doc.querySelectorAll('.sheet')){
    if(sheet.offsetHeight>1050)sheet.classList.add('compact')
@@ -446,8 +478,9 @@ async function openForms(selected){
 function consentSheet(s,games){
  const rows=games.map(({e,house,is_substitute},i)=>`<tr><td>${i+1}</td><td><b>${esc(e.title)}</b><small>${e.event_type==='team'?'Team':'Individual'} · ${esc(e.category)}${is_substitute?' · Substitute':''}</small></td><td>${esc(house)}</td><td>${npDigits(e.date_bs)}</td><td>${esc(fmtTime(e.start_time.slice(0,5)))}</td></tr>`).join('')
  return `<article class="sheet"><header><div class="seal">SA<img src="${esc(schoolLogo)}" alt=""></div><div><h1>St. Augustine Academic Foundation</h1><div class="kicker">ANNUAL SPORTS WEEK &nbsp; / &nbsp; 2083 B.S.</div></div></header>
- <h2>Player Registration &amp; Parental Consent</h2>
+ <div class="studentHead"><div><h2>Player Registration &amp; Parental Consent</h2>
  <div class="identity"><div><small>Student name</small><strong>${esc(s.student_name)}</strong></div><div><small>Class</small><strong>${esc(cname(s.grade))}</strong></div><div><small>Student ID</small><strong>${esc(s.student_key)}</strong></div></div>
+ </div><div class="portrait"><span>Paste passport-size<br>photo here<br><br>35 × 45 mm</span></div></div>
  <h3>Registered events <em>${games.length} total</em></h3>
  <table><thead><tr><th style="width:8%">No.</th><th style="width:36%">Event</th><th style="width:16%">House</th><th style="width:22%">Date (B.S.)</th><th style="width:18%">Time (NPT)</th></tr></thead><tbody>${rows}</tbody></table>
  <section lang="ne"><h3>अभिभावकको मञ्जुरीनामा</h3>
@@ -463,7 +496,13 @@ function consentDocument(pages,count){
  .sheet{background:white;width:210mm;margin:6mm auto;padding:12mm 15mm;break-after:page}.sheet:last-child{break-after:auto}
  header{display:flex;align-items:center;gap:5mm;border-bottom:1mm solid #183d60;padding-bottom:5mm}.seal{position:relative;display:grid;place-items:center;height:19mm;width:19mm;flex:none;color:#896322;border:1px solid #c19c57;border-radius:50%;font:bold 19pt Georgia}.seal img{position:absolute;inset:-1px;width:20mm;height:20mm;object-fit:contain;background:white}
  h1{font:bold 19pt Georgia,serif;margin:0 0 2mm}.kicker{font-size:10pt;letter-spacing:1.6px;color:#866021;font-weight:bold}h2{font-size:16pt;margin:6mm 0 5mm}
- .identity{display:grid;grid-template-columns:2fr .85fr 1fr;padding:4mm 3mm;background:#f1f5f9;border-block:1px solid #bbcbd7;gap:4mm;overflow-wrap:anywhere}
+ .studentHead{display:grid;grid-template-columns:minmax(0,1fr) 35mm;gap:5mm;align-items:center;margin-top:4mm}
+ .portrait{display:grid;place-items:center;border:1px dashed #486581;width:35mm;height:45mm;color:#486581;text-align:center;font:10pt/1.35 Arial;overflow:hidden}
+ .portrait img{width:100%;height:100%;object-fit:contain;min-height:0;min-width:0}
+ .portrait.loaded{border-style:solid;display:block}
+ .studentHead h2{font-size:15pt;margin:0 0 4mm}
+ .identity>div:first-child{grid-column:1/-1}
+ .identity{display:grid;grid-template-columns:1fr 2fr;padding:4mm 3mm;background:#f1f5f9;border-block:1px solid #bbcbd7;gap:4mm;overflow-wrap:anywhere}
  small{display:block;font:9pt Arial;color:#496078;margin:1.2mm 0}.identity small{margin:0 0 2mm;text-transform:uppercase;font-size:8pt;letter-spacing:.7px}.identity strong{font-size:12pt}
  h3{margin:6mm 0 3mm;font-size:12pt}em{float:right;font:10pt Arial;color:#50667c}
  table{width:100%;border-collapse:collapse;table-layout:fixed;font-size:10.5pt}td,th{padding:2.1mm;border:1px solid #b7c5d0;text-align:left;overflow-wrap:anywhere}td:first-child{text-align:center}th{background:#1c405f;color:white;font-size:10pt}tr,section{break-inside:avoid}
@@ -471,6 +510,7 @@ function consentDocument(pages,count){
  section h3{text-align:center;font-size:15pt;margin:4mm 0 1mm}p{margin:0 0 5mm;text-align:justify}
  .pair{display:grid;grid-template-columns:1.25fr 1fr;gap:8mm;margin-top:7mm}.pair div{display:flex;font-weight:600;align-items:baseline}i{flex:1;border-bottom:1px dotted #354d63;margin-left:2mm}
  .sigs{display:flex;justify-content:space-between;margin-top:21mm;text-align:center;font-weight:600;font-size:11pt}.sigs div{width:30%;border-top:1px solid #38536c;padding-top:2mm}
+ .compact header{padding-bottom:2mm}.compact h3{margin-top:3mm}.compact section{margin-top:3mm}.compact .pair{margin-top:5mm}
  .compact td{padding:1mm 2mm}.compact .sigs{margin-top:14mm}.compact section{font-size:11pt;line-height:1.55}
  @media print{nav{display:none}body{background:white;print-color-adjust:exact;-webkit-print-color-adjust:exact}.sheet{padding:0;margin:0;width:100%}}
  </style></head><body><nav><b>${count} form${count===1?'':'s'}</b><button id="printForms" disabled>Print / Save PDF</button><button id="closeForms">Close</button></nav>${pages}</body></html>`
@@ -695,7 +735,8 @@ document.addEventListener('change',ev=>{
 document.addEventListener('keydown',e=>{if(e.key==='Escape'){closeCertificate();$('.sidebar').classList.remove('open')}})
 
 document.getElementById('app').inert=true
-window.startZone=(call,close,logo)=>{
+window.startZone=(call,close,logo,portrait)=>{
+ readPortrait=portrait
  if(typeof call!=='function'||typeof close!=='function') return
  if(callSchool)return
  callSchool=call
@@ -706,8 +747,24 @@ window.startZone=(call,close,logo)=>{
 }
 
 
+})()
+if(window.self===window.top){
+ const message=document.createElement('p')
+ message.style.cssText='max-width:440px;margin:15vh auto;padding:24px;background:white;border-radius:12px'
+ message.textContent='Please sign in to the school dashboard and open Sports Zone. '
+ const link=document.createElement('a')
+ link.href='index.html'
+ link.textContent='School dashboard'
+ message.append(link)
+ document.body.replaceChildren(message)
 }
-const markup="<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"UTF-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>St. Augustine Sports Zone</title>\n<link rel=\"stylesheet\" href=\"sports.css?v=2083-bulk1\">\n</head>\n<body>\n<div id=\"app\">\n  <aside class=\"sidebar\">\n    <div class=\"brand\"><div class=\"brand-mark\">SA</div><div><strong>SPORTS ZONE</strong><small>ST. AUGUSTINE</small></div></div>\n    <div class=\"nav-label\">WORKSPACE</div><nav id=\"nav\"></nav>\n    <div class=\"side-bottom\"><div class=\"local-indicator\"><span></span> Sports Week \u00b7 2083</div><small>St. Augustine Academic Foundation</small></div>\n  </aside>\n  <main class=\"main\">\n    <header class=\"topbar\"><div><button class=\"mobile-menu\" id=\"menuButton\" type=\"button\" aria-label=\"Open menu\">\u2630</button><span class=\"school-name\">St. Augustine Academic Foundation</span></div>\n    <div class=\"role-picker\"><strong id=\"who\"></strong><button class=\"btn sm\" data-action=\"refresh\">Refresh</button><button class=\"btn sm\" data-action=\"exit\">Close</button></div></header>\n    <div id=\"content\" class=\"content\"></div>\n  </main>\n</div>\n<div id=\"toast\" class=\"toast\" role=\"status\" aria-live=\"polite\"></div>\n<div id=\"certificateModal\" class=\"modal\" hidden>\n <div class=\"modal-panel\"><div class=\"modal-head\"><h2>Certificate preview</h2><button class=\"icon-btn\" id=\"closeCert\" type=\"button\" aria-label=\"Close\">\u00d7</button></div><div id=\"certificatePreview\"></div><div class=\"modal-actions\"><button class=\"btn primary\" id=\"printOneCert\" type=\"button\">Print certificate / PDF</button></div></div>\n</div>\n<script>" + "(" + sportsWorkspace.toString() + ")()" + "</script>\n</body>\n</html>\n"
+
+}
+if(document.documentElement.dataset.sportsPage==='2083'){runSports();return}
+if(document.getElementById('saSportsAdminEntry')||window.self!==window.top)return
+const logo=new URL('logo.jpeg',document.currentScript.src).href
+const zoneURL=new URL('sports.html',document.currentScript.src)
+const recoveryPage="<!doctype html>\n<html lang=\"en\" data-sports-page=\"2083\">\n<head>\n<meta charset=\"UTF-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>St. Augustine Sports Zone</title>\n<style>:root{--navy:#102a43;--navy2:#163b56;--ink:#17324a;--muted:#64778a;--line:#dbe5ec;--surface:#f3f6f8;--white:#fff;--teal:#087e72;--gold:#f0bd55;--shadow:0 7px 24px #102a4310}\n*{box-sizing:border-box}body{margin:0;background:var(--surface);color:var(--ink);font-family:Inter,system-ui,-apple-system,'Segoe UI',sans-serif;font-size:14px}button,input,select,textarea{font:inherit}button{cursor:pointer}button:disabled{cursor:not-allowed;opacity:.52}button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid #36b7a8;outline-offset:2px}button[hidden],[hidden]{display:none!important}#app{display:grid;grid-template-columns:248px minmax(0,1fr);min-height:100vh}.sidebar{background:linear-gradient(160deg,#0c263e,#174259);color:#d2e4ee;position:sticky;top:0;height:100vh;display:flex;flex-direction:column;padding:24px 16px;gap:22px}.brand{display:flex;align-items:center;gap:10px;padding:0 7px}.brand-mark{width:48px;height:48px;border-radius:14px;background:#f6c867;color:#102a43;display:grid;place-items:center;font-size:19px;font-weight:950;letter-spacing:-1px;box-shadow:inset 0 0 0 3px #ffecbf}.brand strong{display:block;font-size:17px;letter-spacing:.2px;color:#fff}.brand small{font-size:10px;letter-spacing:1.5px;color:#a6c8da}.nav-label{font-size:10px;font-weight:800;letter-spacing:1.6px;margin:7px 12px -10px;color:#8eb6cd}nav{display:grid;gap:5px}.nav-btn{border:0;background:transparent;color:#d5e7f0;display:flex;align-items:center;gap:11px;min-height:46px;padding:11px 12px;text-align:left;font-weight:650;border-radius:10px;width:100%}.nav-btn span:first-child{display:grid;place-items:center;width:27px;font-size:18px}.nav-btn.active{background:#ffffff18;color:#fff;box-shadow:inset 3px 0 #f0bd55}.nav-btn:hover{background:#ffffff12}.side-bottom{margin-top:auto;padding:15px 9px;border-top:1px solid #ffffff20}.local-indicator{font-weight:750;color:#e6f7ef;margin-bottom:7px}.local-indicator span{width:8px;height:8px;background:#62dcb5;display:inline-block;border-radius:50%;margin-right:5px}.side-bottom small{font-size:11px;color:#9eb9ca}.main{min-width:0}.topbar{height:76px;background:white;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:center;padding:0 30px;gap:15px;position:sticky;top:0;z-index:2}.topbar>div{display:flex;align-items:center;gap:8px}.school-name{font-weight:750;color:#25425a}.role-picker label{font-size:11px;font-weight:700;color:var(--muted);white-space:nowrap}.role-picker select{min-width:180px;padding:10px 12px;border-radius:9px;border:1px solid #c4d5df;background:#f9fbfd;color:var(--navy);font-weight:700}.mobile-menu{display:none;background:#eef4f7;border:1px solid var(--line);border-radius:9px;width:37px;height:37px}.content{padding:27px 30px 54px;max-width:1460px;margin:0 auto}.page-title{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 0 19px;flex-wrap:wrap}.page-title h1{font-size:26px;margin:0;color:var(--navy);letter-spacing:-.7px}.page-title p{margin:5px 0 0;color:var(--muted);font-size:13px}.hero{position:relative;overflow:hidden;border-radius:21px;background:radial-gradient(ellipse at 90% 15%,#2a8e8b75,transparent 54%),linear-gradient(115deg,#102a43,#17516c);color:white;min-height:210px;padding:30px 36px;display:flex;align-items:center;justify-content:space-between;gap:20px;box-shadow:0 11px 27px #102a4328;margin-bottom:20px}.hero:after,.hero:before{content:\"\";position:absolute;right:-30px;bottom:-100px;width:340px;height:340px;border:1px solid #ffffff31;border-radius:50%;pointer-events:none}.hero:before{right:40px;bottom:-150px;width:370px;height:370px}.hero-content{position:relative;z-index:1;max-width:675px}.hero .eyebrow{color:#f8cf80;font-size:11px;letter-spacing:2px;font-weight:900}.hero h1{margin:9px 0;font-size:clamp(27px,4vw,43px);line-height:1.1;letter-spacing:-1px}.hero p{color:#daeaf2;margin:0;line-height:1.6;font-size:14px}.hero-visual{position:relative;z-index:1;width:124px;height:124px;border:1px solid #ffffff50;background:#ffffff13;border-radius:50%;display:grid;place-items:center;font-size:60px;flex:none}.hero-visual span{filter:drop-shadow(0 9px 16px #051e37aa)}.hero-actions{display:flex;gap:9px;flex-wrap:wrap;margin-top:20px}.btn{border:1px solid #c9d8e3;background:#fff;color:var(--navy);border-radius:9px;padding:10px 15px;min-height:39px;font-weight:750;display:inline-flex;align-items:center;justify-content:center;gap:6px;line-height:1.2;text-decoration:none}.btn:hover{filter:brightness(.96)}.btn.primary{background:var(--teal);border-color:var(--teal);color:#fff}.btn.gold{background:#f6c45f;border-color:#f6c45f;color:#172b3e}.btn.ghost{background:#ffffff14;color:#fff;border-color:#ffffff55}.btn.sm{padding:7px 10px;min-height:33px;font-size:12px}.btn.danger{color:#a32337;border-color:#edcbd1;background:#fff4f5}.btn.block{width:100%}.cards{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:13px;margin-bottom:22px}.metric{border:1px solid var(--line);background:#fff;padding:17px 16px;border-radius:14px;box-shadow:var(--shadow);display:flex;align-items:center;gap:12px;min-width:0}.metric-icon{width:43px;height:43px;display:grid;place-items:center;background:#e6f4f1;border-radius:12px;font-size:20px;flex:none}.metric strong{display:block;font-size:25px;color:var(--navy);line-height:1.1}.metric small{display:block;color:var(--muted);font-size:11px;margin-top:5px;line-height:1.25}.section{background:#fff;border:1px solid var(--line);border-radius:16px;padding:19px;box-shadow:var(--shadow);margin-bottom:18px;min-width:0}.section-head{display:flex;justify-content:space-between;gap:12px;align-items:center;margin-bottom:15px;flex-wrap:wrap}.section-head h2{font-size:17px;margin:0;color:#17364e}.section-head p{margin:4px 0 0;color:var(--muted);font-size:12px}.two-col{display:grid;grid-template-columns:1.15fr .85fr;gap:18px;align-items:start}.house-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}.house-card{background:#fff;border:1px solid #dbe5ec;border-top:4px solid var(--hc);padding:15px;border-radius:12px;min-width:0;box-shadow:0 4px 15px #102a4309}.house-card .house-name{font-size:12px;font-weight:800;display:flex;align-items:center;gap:6px}.house-dot{width:10px;height:10px;border-radius:50%;display:inline-block;background:var(--hc);flex:none}.house-card strong{display:block;font-size:29px;letter-spacing:-.9px;color:#18354c;margin:8px 0 5px}.house-card small{color:var(--muted);font-size:11px}.bar{height:6px;background:#edf1f4;border-radius:9px;overflow:hidden;margin:10px 0 0}.bar span{display:block;height:100%;background:var(--hc);border-radius:9px}.muted{color:var(--muted)}.note{border-radius:10px;padding:12px 14px;border:1px solid #c9e3e0;background:#effaf7;color:#225c56;line-height:1.55;font-size:12px;margin-bottom:16px}.note.warn{border-color:#f1d5a5;background:#fff8e9;color:#735014}.note.info{border-color:#d1e0eb;background:#f1f7fb;color:#365f7d}.status{display:inline-flex;align-items:center;border-radius:30px;padding:5px 9px;font-size:11px;font-weight:800;white-space:nowrap;background:#eaf2f7;color:#345e7a}.status.good{background:#e4f7ec;color:#176643}.status.warn{background:#fff1d8;color:#885500}.status.live{background:#e4f2fa;color:#165a87}.table-wrap{overflow-x:auto}table{width:100%;border-collapse:collapse;text-align:left;min-width:530px}th{background:#f0f5f8;color:#4e697c;font-size:11px;text-transform:uppercase;letter-spacing:.3px;padding:12px 10px;white-space:nowrap}td{padding:12px 10px;border-bottom:1px solid #e6edf2;vertical-align:middle}tbody tr:last-child td{border-bottom:none}td strong{color:var(--navy)}td small{display:block;color:var(--muted);font-size:11px;margin-top:3px}.row-actions{display:flex;gap:6px;flex-wrap:wrap}.empty{border:1px dashed #cddce6;border-radius:11px;text-align:center;color:#6a8092;padding:24px;line-height:1.5}.event-cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.event-card{border:1px solid #dbe5ec;border-radius:13px;padding:15px;display:flex;flex-direction:column;gap:10px;min-width:0}.event-card h3{font-size:16px;margin:0;overflow-wrap:anywhere}.event-card p{font-size:12px;margin:0;color:var(--muted)}.event-card .row-actions{margin-top:auto}.event-top{display:flex;justify-content:space-between;gap:8px;align-items:start}.event-icon{width:37px;height:37px;border-radius:11px;background:#edf4f8;display:grid;place-items:center;font-size:20px;flex:none}.event-identity{display:flex;gap:8px;align-items:center;min-width:0}.form-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:13px}.form-grid.three{grid-template-columns:repeat(3,minmax(0,1fr))}.field{display:flex;flex-direction:column;gap:6px;min-width:0}.field.full{grid-column:1/-1}.field label,.field>span{font-size:12px;font-weight:750;color:#476176}input:not([type=checkbox]),select,textarea{border:1px solid #cddbe5;color:var(--ink);padding:10px 11px;border-radius:9px;background:#fff;min-height:41px;width:100%;min-width:0}textarea{resize:vertical}.form-actions{grid-column:1/-1;display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end;margin-top:4px}.toolbar{display:flex;align-items:end;gap:10px;flex-wrap:wrap;margin-bottom:15px}.toolbar .field{min-width:170px;flex:1}.toolbar .field.compact{max-width:200px}.person-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;max-height:430px;overflow:auto;padding:2px}.person{border:1px solid #dce5ed;border-radius:10px;padding:10px;display:flex;gap:9px;align-items:center;cursor:pointer;min-width:0}.person:has(input:checked){background:#eef9f6;border-color:#79baa9}.person input{accent-color:var(--teal);width:17px;height:17px;flex:none}.person strong{display:block;font-size:13px;overflow-wrap:anywhere}.person small{display:block;font-size:11px;color:var(--muted)}.house-reg{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:9px;margin-bottom:12px}.house-reg-item{padding:11px;border:1px solid var(--line);border-radius:11px;background:#f9fbfc}.house-reg-item b{display:block;margin:6px 0 0;font-size:17px}.match-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:13px}.match{border:1px solid #dbe5ec;border-radius:13px;padding:14px;min-width:0}.match .match-head{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:10px;flex-wrap:wrap}.match h3{font-size:15px;margin:0}.versus{display:grid;grid-template-columns:1fr auto 1fr;gap:7px;align-items:center;text-align:center;padding:11px 5px;background:#f2f6f9;border-radius:11px;margin-bottom:11px}.team{font-size:13px;font-weight:800;overflow-wrap:anywhere}.versus>span{font-size:10px;color:#75899a;font-weight:800}.winner{font-weight:800;color:#13664a;margin:9px 0;font-size:12px}.schedule-fields{display:grid;grid-template-columns:1fr 1fr;gap:8px}.schedule-fields input{font-size:12px}.match-form{margin-top:12px;border-top:1px solid #e1eaf0;padding-top:11px}.standings{display:grid;gap:8px}.rank-row{display:grid;grid-template-columns:35px 1fr auto;align-items:center;padding:12px 10px;border:1px solid #e0e9ef;border-radius:10px;gap:8px}.rank-row .rank{font-size:13px;color:#728697;font-weight:850}.rank-row strong{font-size:13px}.rank-row b{color:var(--navy)}.activity{display:grid;gap:8px}.activity-row{padding:11px 0;border-bottom:1px solid #e5edf2;display:flex;gap:11px;align-items:center;justify-content:space-between}.activity-row:last-child{border-bottom:0}.activity-row strong{font-size:13px}.activity-row small{display:block;color:var(--muted);font-size:11px;margin-top:4px}.quick-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px}.quick-card{background:#f6f9fb;border:1px solid #dbe6ee;border-radius:11px;text-align:left;padding:13px;color:var(--navy);font-weight:780;display:flex;align-items:center;gap:9px;min-height:61px}.quick-card span{font-size:20px}.quick-card:hover{background:#eaf5f3;border-color:#b3dcca}.check{accent-color:var(--teal);width:17px;height:17px}.toast{position:fixed;bottom:22px;right:22px;background:#143b52;color:#fff;border-radius:12px;padding:13px 18px;box-shadow:0 10px 25px #102a4330;max-width:min(430px,calc(100vw - 44px));z-index:10;opacity:0;pointer-events:none;transform:translateY(6px);transition:.18s;line-height:1.4}.toast.show{opacity:1;transform:translateY(0)}.modal{position:fixed;inset:0;background:#071e35b0;display:grid;place-items:center;padding:15px;z-index:8}.modal-panel{background:#fff;width:min(100%,1000px);max-height:92vh;overflow:auto;border-radius:18px;padding:18px}.modal-head,.modal-actions{display:flex;align-items:center;justify-content:space-between;gap:12px}.modal-head h2{font-size:18px;margin:0 0 12px}.modal-actions{justify-content:flex-end;margin-top:12px}.icon-btn{background:#edf3f6;border:0;border-radius:9px;font-size:25px;width:38px;height:38px;color:var(--navy)}#certificatePreview iframe{height:570px;width:100%;border:1px solid var(--line);display:block}\n@media(max-width:1150px){.cards{grid-template-columns:repeat(2,minmax(0,1fr))}.house-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.event-cards{grid-template-columns:1fr}.quick-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}\n@media(max-width:850px){#app{grid-template-columns:1fr}.sidebar{position:fixed;inset:0 auto 0 0;width:242px;z-index:6;transform:translateX(-105%);transition:.18s}.sidebar.open{transform:translateX(0);box-shadow:10px 0 50px #102a4355}.mobile-menu{display:grid;place-items:center}.topbar{padding:0 14px;height:64px}.content{padding:17px 14px 42px}.two-col{grid-template-columns:1fr}.hero{padding:24px}.school-name{font-size:12px}.role-picker label{display:none}.role-picker select{min-width:0;max-width:165px;font-size:12px}.hero-visual{width:85px;height:85px;font-size:40px}.section{padding:15px}}\n@media(max-width:530px){.hero{padding:20px;min-height:0}.hero-visual{display:none}.cards{gap:8px}.metric{padding:11px 9px;gap:8px}.metric-icon{width:34px;height:34px;font-size:16px}.metric strong{font-size:21px}.metric small{font-size:10px}.school-name{display:none}.form-grid,.form-grid.three,.match-grid,.person-grid{grid-template-columns:1fr}.house-reg{grid-template-columns:repeat(2,minmax(0,1fr))}.house-grid{gap:8px}.house-card{padding:12px}.section{padding:12px}.page-title h1{font-size:23px}.quick-card{font-size:12px}}\n.sidebar{overflow-y:auto}.nav-btn{padding:10px 12px}.house-grid{margin:18px 0}.person:has(:checked){background:#e3f6f2;border-color:#24988a}.person small,td small{display:block;color:#647c8f}.toolbar{margin:12px 0}.toolbar .field{flex:1;min-width:145px}.field select,.role-picker select{max-width:100%}.field,.main,.section,.toolbar,.two-col>*{min-width:0}#certificatePreview iframe{width:100%;height:65vh;border:0}td button{margin:2px}.role-picker select{max-width:275px}.section .section{box-shadow:none;border:1px solid #dde8ed}.sidebar .side-bottom{position:static}.person-grid{grid-template-columns:repeat(auto-fit,minmax(165px,1fr))}\n@media(max-width:650px){.role-picker select{max-width:56vw}.toolbar .field{width:100%}.two-col{grid-template-columns:1fr}.role-picker{min-width:0}.section{padding:14px}.nav-btn{min-height:42px}}\n\n#content[aria-busy=true]{opacity:.64;pointer-events:none}#who{font-size:12px} #busy{padding:20px}\n@media(max-width:720px){.school-name{display:none}#who{max-width:120px;font-size:11px}}\n@media(max-width:400px){#who{max-width:78px}}\n\n.gateSummary{display:grid;grid-template-columns:repeat(auto-fit,minmax(100px,1fr));gap:10px;margin-bottom:18px}\n.gateSummary>div{background:white;padding:12px;border:1px solid var(--line);border-radius:12px;font-weight:650}\n.gateSummary strong{display:block;font-size:24px}\n.gOpen,#formTotals{color:#066753}.gClosed,.gUnknown{color:#973522}.gScheduled{color:#215b91}\n#bulkTable small{display:block;font-variant-numeric:tabular-nums;white-space:nowrap}\n#bulkTable input,#immediate{width:18px;height:18px;accent-color:var(--teal);vertical-align:middle}\n#bulkTable td{overflow-wrap:anywhere;min-width:82px}\n#bulkTable td:first-child{min-width:42px}\n#bulkTable td:nth-child(4){min-width:185px}\n#bulkTable .table-wrap{max-height:62vh;overflow:auto}\n#bulkTable th{position:sticky;top:0;background:var(--navy);color:white}\n#progressZone{font-weight:700;color:var(--navy)}\n[data-action=\"batch\"]:disabled{opacity:.55;cursor:default}\n</style>\n</head>\n<body>\n<div id=\"app\">\n  <aside class=\"sidebar\">\n    <div class=\"brand\"><div class=\"brand-mark\">SA</div><div><strong>SPORTS ZONE</strong><small>ST. AUGUSTINE</small></div></div>\n    <div class=\"nav-label\">WORKSPACE</div><nav id=\"nav\"></nav>\n    <div class=\"side-bottom\"><div class=\"local-indicator\"><span></span> Sports Week \u00b7 2083</div><small>St. Augustine Academic Foundation</small></div>\n  </aside>\n  <main class=\"main\">\n    <header class=\"topbar\"><div><button class=\"mobile-menu\" id=\"menuButton\" type=\"button\" aria-label=\"Open menu\">\u2630</button><span class=\"school-name\">St. Augustine Academic Foundation</span></div>\n    <div class=\"role-picker\"><strong id=\"who\"></strong><button class=\"btn sm\" data-action=\"refresh\">Refresh</button><button class=\"btn sm\" data-action=\"exit\">Close</button></div></header>\n    <div id=\"content\" class=\"content\"></div>\n  </main>\n</div>\n<div id=\"toast\" class=\"toast\" role=\"status\" aria-live=\"polite\"></div>\n<div id=\"certificateModal\" class=\"modal\" hidden>\n <div class=\"modal-panel\"><div class=\"modal-head\"><h2>Certificate preview</h2><button class=\"icon-btn\" id=\"closeCert\" type=\"button\" aria-label=\"Close\">\u00d7</button></div><div id=\"certificatePreview\"></div><div class=\"modal-actions\"><button class=\"btn primary\" id=\"printOneCert\" type=\"button\">Print certificate / PDF</button></div></div>\n</div>\n"+"<script>("+runSports.toString()+")()</script>"+"\n</body>\n</html>\n"
 let modal
 function add(anchor,staff){
  const node=document.getElementById(anchor)
@@ -737,14 +794,36 @@ function add(anchor,staff){
  sub=client.auth.onAuthStateChange((event,session)=>{if(session?.user?.id!==uid)close()}).data.subscription
  dialog.onclose=cleanup
  dialog.oncancel=e=>{e.preventDefault();if(!frame.contentWindow.zoneCanLeave||frame.contentWindow.zoneCanLeave())close()}
- frame.onload=()=>{if(!dialog.open)return;if(typeof frame.contentWindow.startZone!=='function'){close();alert('Sports Zone files missing. Check sports.js and sports.css beside index.html.');return}
+ let retry=false,started=false
+ const recover=reason=>{
+  if(!dialog.open||started)return
+  if(retry){close();alert('Sports Zone could not start. Reload the school dashboard. '+reason);return}
+  retry=true
+  console.warn('Sports Zone loading packaged copy:',reason)
+  frame.srcdoc=recoveryPage
+ }
+ frame.onload=()=>{
+  if(!dialog.open||started)return
+  const doc=frame.contentDocument
+  if(!doc||!doc.getElementById('app')||!doc.getElementById('nav'))return recover('sports.html missing or incorrect')
+  if(typeof frame.contentWindow.startZone!=='function')return recover('sports.js did not start')
+  if(!retry&&!doc.querySelector('link[rel="stylesheet"]')?.sheet)return recover('sports.css unavailable')
+  started=true
  frame.contentWindow.startZone(async(name,params)=>{
  if(!dialog.open||(await client.auth.getSession()).data.session?.user?.id!==uid)throw Error('Please sign in again.')
  const {data,error}=await client.rpc('sa_sports_'+name+'_v1',params)
  if(error)throw Error(error.message)
  return data
- },close,logo)}
- frame.srcdoc=markup;dialog.append(frame);document.body.append(dialog);dialog.showModal();document.body.style.overflow='hidden'
+ },close,logo,async id=>{
+  if(!dialog.open||!id||/[\\/\x00-\x1f]/.test(id)||id==='.'||id==='..')return
+  if((await client.auth.getSession()).data.session?.user?.id!==uid)return
+  const path=typeof cloudPath==='function'?cloudPath(id,'profile'):'students/'+id+'/profile.jpg'
+  const bucket=client.storage.from(typeof STUDENT_STORAGE_CONFIG!=='undefined'?STUDENT_STORAGE_CONFIG.bucket:'student-reports')
+  const {data,error}=await bucket.download(path)
+  if(error||!data||!dialog.open||(await client.auth.getSession()).data.session?.user?.id!==uid)return
+  return data
+ })}
+ const target=new URL(zoneURL);target.searchParams.set('load',String(Date.now()));if(location.protocol==='file:'){retry=true;frame.srcdoc=recoveryPage}else frame.src=target.href;dialog.append(frame);document.body.append(dialog);dialog.showModal();document.body.style.overflow='hidden'
  }catch(e){if(modal)modal.close();modal=null;alert(e.message)}
  }
 }

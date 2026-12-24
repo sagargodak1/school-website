@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en" data-sports-page="2083">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>St. Augustine Sports Zone</title>
+<link rel="stylesheet" href="sports.css?v=2083-three1">
+</head>
+<body>
+<div id="app">
+  <aside class="sidebar">
+    <div class="brand"><div class="brand-mark">SA</div><div><strong>SPORTS ZONE</strong><small>ST. AUGUSTINE</small></div></div>
+    <div class="nav-label">WORKSPACE</div><nav id="nav"></nav>
+    <div class="side-bottom"><div class="local-indicator"><span></span> Sports Week · 2083</div><small>St. Augustine Academic Foundation</small></div>
+  </aside>
+  <main class="main">
+    <header class="topbar"><div><button class="mobile-menu" id="menuButton" type="button" aria-label="Open menu">☰</button><span class="school-name">St. Augustine Academic Foundation</span></div>
+    <div class="role-picker"><strong id="who"></strong><button class="btn sm" data-action="refresh">Refresh</button><button class="btn sm" data-action="exit">Close</button></div></header>
+    <div id="content" class="content"></div>
+  </main>
+</div>
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
+<div id="certificateModal" class="modal" hidden>
+ <div class="modal-panel"><div class="modal-head"><h2>Certificate preview</h2><button class="icon-btn" id="closeCert" type="button" aria-label="Close">×</button></div><div id="certificatePreview"></div><div class="modal-actions"><button class="btn primary" id="printOneCert" type="button">Print certificate / PDF</button></div></div>
+</div>
+<script src="sports.js?v=2083-three1"></script>
+</body>
+</html>
