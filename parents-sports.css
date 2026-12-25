@@ -23,3 +23,9 @@ body.dark-mode #saParentSportsPopup .sa-parent-box{background:#203140;color:#fff
 body.dark-mode #saParentSportsPopup .sa-parent-heading small,body.dark-mode #saParentSportsPopup .sa-parent-heading h2,body.dark-mode #saParentSportsPopup .sa-parent-field,body.dark-mode #saParentSportsPopup .sa-parent-events{color:#c9e6ff}
 body.dark-mode #saParentSportsPopup .sa-parent-heading p,body.dark-mode #saParentSportsPopup .sa-parent-privacy{color:#c7d7e6}
 @media(max-width:500px){#saParentSportsPopup .sa-parent-box{padding:19px!important}#saParentSportsPopup .sa-parent-heading h2{font-size:21px}}
+
+#saParentSportsPopup .sa-parent-box{max-height:90vh;max-height:90dvh;overflow-y:auto}
+#saParentSportsStatus[data-kind="success"]{text-align:center;border:1px solid #94d3b8;padding:16px}
+#saParentSportsStatus strong{font-size:18px}
+#saParentSportsStatus strong+div{margin:5px 0 14px}
+#saParentSportsStatus b{display:block;font:700 clamp(17px,5vw,24px)/1.6 monospace;color:#083e56;background:white;border-radius:8px;margin:4px auto 12px;user-select:all;overflow-wrap:anywhere}

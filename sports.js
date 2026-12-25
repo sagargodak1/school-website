@@ -651,9 +651,9 @@ async function results(){
 // Parent participation is completely separate from student events and results.
 async function parentsPage(){
  if(access.owner!==true)return showEmpty('Only School Admin can view parent contact information.');
- const response=await callSchool('parent_list',{});
+ const response=await callSchool('parent_numbered_list',{});
  if(!response||!Array.isArray(response.rows))throw Error('Parent registration unavailable.');
- const list=(key)=>{const rows=response.rows.filter(r=>r[key]===true);return table(['SN','Parent Name','Student Name','Phone Number'],rows.map((r,i)=>[i+1,esc(r.parent_name),esc(r.student_name),esc(r.phone)]))};
+ const list=(key)=>{const rows=response.rows.filter(r=>r[key]===true);return table(['SN','Registration No.','Parent Name','Student Name','Phone Number'],rows.map((r,i)=>[i+1,esc(r.registration_no||'—'),esc(r.parent_name),esc(r.student_name),esc(r.phone)]))};
  const volleyball=response.rows.filter(r=>r.volleyball===true).length,musical=response.rows.filter(r=>r.musical_chair===true).length;
  return title('Parents Form','Sports Week 2083 · Parent participation')+
  section('Registration',bar(status(response.enabled?'OPEN':'CLOSED',response.enabled?'green':'red'),button(response.enabled?'Close registration':'Open registration','parent-gate',{s:response.enabled?'off':'on'},'primary')), 'Unique registrations: '+response.rows.length)+

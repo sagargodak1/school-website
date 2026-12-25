@@ -31,11 +31,22 @@
   if(!volleyball&&!musical){display('कृपया कम्तीमा एउटा खेल छान्नुहोस्।','error');return;}
   saving=true;update();display('');
   try{
-   if((await rpc('submit',{p_parent:parent,p_student:student,p_phone:phone,p_volleyball:volleyball,p_musical:musical}))!==true)throw Error('Registration failed');
-   form.reset();display('✓ तपाईंको नाम सफलतापूर्वक दर्ता भएको छ। सहभागिताका लागि हार्दिक धन्यवाद!','success');
+   const number=await rpc('numbered_submit',{p_parent:parent,p_student:student,p_phone:phone,p_volleyball:volleyball,p_musical:musical});
+   if(typeof number!=='string'||!/^ST[.]SPORTS83[0-9]{3,}$/.test(number))throw Error('Unexpected receipt');
+   form.reset();
+   display('','success');
+   const card=document.createElement('div');
+   card.lang='en';
+   for(const [tag,value] of [['strong','✓ Registration Successful!'],['div','Your entry form has been submitted successfully.'],['div','Your Registration No.'],['b',number],['div','Please keep your registration number for future reference.'],['div','Thank you for your participation!']]){
+    const line=document.createElement(tag);
+    line.textContent=value;
+    card.append(line);
+   }
+   notice.append(card);
+   notice.scrollIntoView({block:'nearest'});
   }catch(e){
    if(/registration closed/i.test(e.message)){enabled=false;display('नाम दर्ता बन्द भइसकेको छ।','error');}
-   else display('नाम दर्ता हुन सकेन। कृपया फेरि प्रयास गर्नुहोस्।','error');
+   else display('दर्ता पुष्टि हुन सकेन। फेरि फाराम पठाउनुअघि विद्यालयमा सम्पर्क गर्नुहोस्।','error');
   }finally{saving=false;update();}
  });
  update();
